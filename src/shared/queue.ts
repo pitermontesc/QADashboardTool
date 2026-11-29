@@ -1,4 +1,4 @@
-import { claimFor, ownLastValidation } from './claims.js';
+import { claimFor, ownLastValidation, ranOnSite } from './claims.js';
 import { findSite, siteForStatus } from './orchestrator.js';
 import type { AppState, Automation, JiraTicket, Lang, QaConfig, QaSite, QueueItem, TeamState, TicketClaim } from './types.js';
 
@@ -112,7 +112,7 @@ export function estimateMinutes(
 export interface TicketCandidate {
   ticket: JiraTicket;
   site: QaSite;
-  /** Last finished orchestrator run on the ticket, if any. */
+  /** Last finished orchestrator run of the ticket on this site, if any. */
   last: Automation | null;
   /** A teammate validating it now, with it queued, or who validated it on this site after this app's last run. */
   claim: TicketClaim | null;
@@ -189,10 +189,10 @@ export function ticketsToValidate(
     const site = siteForStatus(ticket.status, qa);
     if (!site || busy.has(ticket.key)) continue;
     const last = state.automations
-      .filter((a) => a.kind === 'orchestrator' && a.target === ticket.key && a.finishedAt !== null)
+      .filter((a) => a.kind === 'orchestrator' && a.target === ticket.key && a.finishedAt !== null && ranOnSite(a, site))
       .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))[0] ?? null;
     // A BLOCKED run of this app tested nothing: a teammate's earlier validation still stands.
-    const claim = claimFor(state.team?.claims ?? [], ticket.key, site, ownLastValidation(state.automations, ticket.key));
+    const claim = claimFor(state.team?.claims ?? [], ticket.key, site, ownLastValidation(state.automations, ticket.key, site));
     candidates.push({
       ticket,
       site,

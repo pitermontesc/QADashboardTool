@@ -195,7 +195,9 @@ describe('Which tickets "Validate all" offers', () => {
     { id: 'qa', name: 'QA', url: 'https://qa.example', env: 'QA', jiraStatus: 'On QA' },
     { id: 'stg', name: 'STG', url: 'https://stg.example', env: 'STG', jiraStatus: 'On Staging' },
   ], regressionSiteId: 'stg', skills: { orchestrator: '', smoke: '', regression: '' }, testRunHosts: [] } } as never;
-  const finished = (target: string, verdict: Automation['verdict']) => ({ kind: 'orchestrator', target, finishedAt: 1, verdict }) as Automation;
+  const finished = (target: string, verdict: Automation['verdict'], site = 'qa', env = 'QA', summary = '') =>
+    ({ kind: 'orchestrator', target, finishedAt: 1, verdict, site, env, summary }) as Automation;
+  const noQueue = { items: [], paused: {}, skipped: [], finished: [] };
 
   it('offers ready tickets not running or queued, STG first, and suggests the ones never validated or blocked', () => {
     const candidates = ticketsToValidate({
@@ -208,6 +210,31 @@ describe('Which tickets "Validate all" offers', () => {
       ['AVM-4', 'stg', true],
       ['AVM-1', 'qa', false], // Validated already (PASSED): offered, not suggested.
       ['AVM-2', 'qa', true], // Its last run was BLOCKED: nothing was really tested.
+    ]);
+  });
+
+  // Contract (v1.24.0): this app's own validation counts only on the site where it ran, like a
+  // teammate's: the same site id, or the same environment for older runs saved without a site id.
+  it('counts this app\'s own validation only on the site where it ran', () => {
+    const blockedByEnv = 'Could not reach the site';
+    const candidates = ticketsToValidate({
+      settings,
+      jira: { tickets: [ticket('AVM-1', 'On Staging'), ticket('AVM-2', 'On QA'), ticket('AVM-3', 'On Staging'), ticket('AVM-4', 'On QA'), ticket('AVM-5', 'On QA')] } as never,
+      automations: [
+        finished('AVM-1', 'PASSED'), // Passed on QA, now On Staging: never validated on STG.
+        finished('AVM-2', 'PASSED', '', 'QA'), // Saved before site ids: counts by its environment.
+        finished('AVM-3', 'BLOCKED', 'qa', 'QA', blockedByEnv), // QA's environment failed: says nothing about STG.
+        finished('AVM-4', 'BLOCKED', 'qa', 'QA', blockedByEnv), // The same block on its own site: goes last there.
+        finished('AVM-5', 'PASSED', 'stg', 'STG'), // Validated on STG, back On QA: QA is still to validate.
+      ],
+      queue: noQueue,
+    });
+    expect(candidates.map((c) => [c.ticket.key, c.site.id, c.suggested, c.last?.verdict ?? null, c.envBlocked])).toEqual([
+      ['AVM-1', 'stg', true, null, false],
+      ['AVM-3', 'stg', true, null, false],
+      ['AVM-2', 'qa', false, 'PASSED', false],
+      ['AVM-5', 'qa', true, null, false],
+      ['AVM-4', 'qa', true, 'BLOCKED', true],
     ]);
   });
 

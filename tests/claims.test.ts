@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { CLAIM_FRESH_MS, claimFor, claimText, teamClaims } from '../src/shared/claims';
+import { CLAIM_FRESH_MS, claimFor, claimText, ownLastValidation, teamClaims } from '../src/shared/claims';
 import { defaultQaConfig } from '../src/shared/orchestrator';
 
 const DEFAULT_QA = defaultQaConfig();
@@ -142,6 +142,29 @@ describe('"Validate all" with a team', () => {
     expect(pick(mine(NOW - 10 * MIN, 'BLOCKED'))).toMatchObject({ suggested: false, claim: { by: 'Marta' } });
     // This app validated it after Marta: its own rule applies (validated, so unchecked) and Marta's is not shown.
     expect(pick(mine(NOW - 10 * MIN, 'FAILED'))).toMatchObject({ suggested: false, claim: null });
+  });
+
+  it('this app\'s validation on another site neither hides a teammate\'s on this site nor counts here (v1.24.0)', () => {
+    const marta = claim({ key: 'AVM-4', by: 'Marta', at: NOW - 60 * MIN, site: 'stg', env: 'STG' });
+    const pick = (automations: Automation[]) => ticketsToValidate({ ...base, automations, team: { claims: [marta] } }, NOW).find((c) => c.ticket.key === 'AVM-4')!;
+    // Validated on QA after Marta validated it on STG: on STG, Marta's validation is the one that counts.
+    expect(pick([orch('AVM-4', { finishedAt: NOW - 10 * MIN })])).toMatchObject({ suggested: false, last: null, claim: { by: 'Marta' } });
+    // Validated on STG after her: this app's own validation counts there, and hers is not shown.
+    expect(pick([orch('AVM-4', { finishedAt: NOW - 10 * MIN, site: 'stg', env: 'STG' })])).toMatchObject({ suggested: false, last: { verdict: 'PASSED' }, claim: null });
+  });
+
+  it('this app\'s last validation of a ticket is per site; a run saved without a site id counts by its environment', () => {
+    const runs = [
+      orch('AVM-1', { finishedAt: NOW - 50 * MIN, site: 'stg', env: 'STG' }),
+      orch('AVM-1', { finishedAt: NOW - 40 * MIN, site: '', env: 'QA' }),
+      orch('AVM-1', { finishedAt: NOW - 30 * MIN, site: 'stg', env: 'STG', verdict: 'BLOCKED' }),
+      orch('AVM-2', { finishedAt: NOW - 20 * MIN }),
+    ];
+    expect(ownLastValidation(runs, 'AVM-1', QA)).toBe(NOW - 40 * MIN);
+    expect(ownLastValidation(runs, 'AVM-1', STG)).toBe(NOW - 50 * MIN);
+    expect(ownLastValidation(runs, 'AVM-3', QA)).toBeNull();
+    // The site's environment was renamed after the run: the site id still matches it.
+    expect(ownLastValidation([orch('AVM-1', { finishedAt: NOW - 5 * MIN, env: 'Old QA' })], 'AVM-1', QA)).toBe(NOW - 5 * MIN);
   });
 });
 

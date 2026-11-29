@@ -174,7 +174,7 @@ This is the everyday flow. On the **Dashboard**, the **Tickets to test** section
 
 Each card shows:
 
-- The ticket **key** (AVM-7057) and its colored **status**: blue for On QA, purple for On Staging.
+- The ticket **key** (AVM-7057) and its colored **status**, by the site its status is set for in [Sites & skills](#8-customize-test-types-and-environments): purple for the release gate (STG, On Staging by default), blue for any other site (QA, On QA). A status no site uses is gray, or green when it is done (Passed QA).
 - The ticket **summary**.
 - How many **runs** you have for that ticket (✓ 1 run) or "No runs".
 - The ↗ icon to **open the ticket in Jira** (it opens in your browser).
@@ -280,7 +280,7 @@ To validate every ticket that is ready, click **▷ Validate all (N)** next to *
    - **A ticket "blocked by" another one in the list goes after it** (**after AVM-7057 (blocked by it)**).
    
    Each site shows the estimated total and when it would be free (**~1 h 36 min in all · free ~15:47**).
-2. **Checked by default**: tickets never validated, and those whose last run was **BLOCKED** (nothing was really tested). A ticket already validated shows its last verdict (**Validated on 20/11/2026: PASSED**) and is unchecked; check it to run it again. If you are in a [team](#team-view), a ticket a teammate is validating, has queued or validated on that site is unchecked too, and says who (**Luis Torres is validating it · 12 min**).
+2. **Checked by default**: tickets never validated, and those whose last run was **BLOCKED** (nothing was really tested). A ticket already validated on that site shows its last verdict there (**Validated on 20/11/2026: PASSED**) and is unchecked; check it to run it again. A validation counts only on the site where it ran: a ticket that passed on QA and moved to On Staging comes checked on STG. If you are in a [team](#team-view), a ticket a teammate is validating, has queued or validated on that site is unchecked too, and says who (**Luis Torres is validating it · 12 min**).
 3. Click **Queue N tickets**. Nothing starts before this. The first ticket of each free site starts at once; the rest wait their turn.
 
 The **Run queue** card on the dashboard shows each site with what is running there and what is waiting, in order, with the estimated start of each one (**starts ~14:43**) and when the site would be free. Use **↑ ↓** to change the order within a site and **✕** to take a run out of the queue. The header shows how many are queued (**Running · AVM-7057 · 12 min · 3 queued**).
@@ -521,7 +521,7 @@ Add the environments you test on and remove the ones you do not use with the ×.
 
 **Sites & skills.** Where you test and with which Claude Code skills; none of this is hard-coded:
 
-- **Sites**: each one with a short id (`qa`, `stg`…), name, URL, environment and the **Jira status** whose tickets are tested there. The Smoke card shows one button per site, and the orchestrator is offered only on tickets whose status matches a site's (by default, On QA → QA and On Staging → STG); the run takes that site's environment. To leave a site without the orchestrator, leave its Jira status empty.
+- **Sites**: each one with a short id (`qa`, `stg`…), name, URL, environment and the **Jira status** whose tickets are tested there. The Smoke card shows one button per site, and the orchestrator is offered only on tickets whose status matches a site's (by default, On QA → QA and On Staging → STG); the run takes that site's environment. To leave a site without the orchestrator, leave its Jira status empty. **If a status is renamed in Jira**, change it here too: the orchestrator buttons, **Validate all**, the queue and the status colors follow these names.
 - **Regression runs on**: the regression site (by default, STG).
 - **Test run domains**: where regression links can come from (by default, `testomat.io`).
 - **Claude Code skills**: the commands for the orchestrator, the smoke test and the regression.

@@ -41,8 +41,11 @@ export function teamClaims(members: Pick<TeamMember, 'name' | 'me' | 'updatedAt'
   return claims;
 }
 
-/** The run was on this site: same site id, or same environment (site ids can differ between Macs). */
-const onSite = (c: TicketClaim, site: QaSite): boolean => c.site === site.id || (c.env !== '' && c.env === site.env);
+/**
+ * The run was on this site: same site id, or same environment (site ids can differ between Macs, and
+ * runs saved before site ids have only their environment). Used for this app's runs and teammates'.
+ */
+export const ranOnSite = (run: Pick<TicketClaim, 'site' | 'env'>, site: QaSite): boolean => run.site === site.id || (run.env !== '' && run.env === site.env);
 
 /**
  * What matters about a ticket before validating it here: a teammate validating it now, then one
@@ -55,7 +58,7 @@ export function claimFor(claims: TicketClaim[], key: string, site: QaSite | null
     mine.find((c) => c.state === 'running') ??
     mine.find((c) => c.state === 'queued') ??
     mine
-      .filter((c) => c.state === 'validated' && site !== null && onSite(c, site) && (ownLastAt === null || c.at > ownLastAt))
+      .filter((c) => c.state === 'validated' && site !== null && ranOnSite(c, site) && (ownLastAt === null || c.at > ownLastAt))
       .sort((a, b) => b.at - a.at)[0] ??
     null
   );
@@ -73,11 +76,11 @@ export function claimText(c: TicketClaim, lang: Lang, now = Date.now()): string 
   return en ? `${c.by} validated it on ${date}: ${c.verdict}` : `${c.by} lo validó el ${date}: ${c.verdict}`;
 }
 
-/** When this app last validated a ticket with the orchestrator (a BLOCKED run tested nothing); null if never. */
-export function ownLastValidation(automations: Automation[], key: string): number | null {
+/** When this app last validated a ticket with the orchestrator on a site (a BLOCKED run tested nothing); null if never. */
+export function ownLastValidation(automations: Automation[], key: string, site: QaSite): number | null {
   let last: number | null = null;
   for (const a of automations) {
-    if (a.kind === 'orchestrator' && a.target === key && a.finishedAt !== null && a.verdict !== 'BLOCKED' && (last === null || a.finishedAt > last)) last = a.finishedAt;
+    if (a.kind === 'orchestrator' && a.target === key && a.finishedAt !== null && a.verdict !== 'BLOCKED' && ranOnSite(a, site) && (last === null || a.finishedAt > last)) last = a.finishedAt;
   }
   return last;
 }

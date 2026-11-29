@@ -359,7 +359,8 @@ function JiraTickets({
             const ready = canOrchestrate(ticket.status, qa);
             const active = runningOf(automations, 'orchestrator', ticket.key);
             const waiting = queuedOf(queue, 'orchestrator', ticket.key);
-            const claim = ready && !active && !waiting ? claimFor(claims, ticket.key, siteForStatus(ticket.status, qa) ?? null, ownLastValidation(automations, ticket.key)) : null;
+            const site = ready && !active && !waiting ? siteForStatus(ticket.status, qa) : undefined;
+            const claim = site ? claimFor(claims, ticket.key, site, ownLastValidation(automations, ticket.key, site)) : null;
             const launch = (full: boolean): void => {
               const id = `${full ? 'full:' : ''}${ticket.key}`;
               if (claim && claim.state !== 'validated' && armed !== id) return setArmed(id);
@@ -375,7 +376,7 @@ function JiraTickets({
                 >
                   <span className="tk-top">
                     <b className="tk-key">{ticket.key}</b>
-                    <span className={`chip tone-${ticketTone(ticket.status)}`}>{ticket.status}</span>
+                    <span className={`chip tone-${ticketTone(ticket.status, qa)}`}>{ticket.status}</span>
                   </span>
                   <span className="tk-sum">{ticket.summary}</span>
                   <span className="tk-foot">

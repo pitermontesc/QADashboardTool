@@ -2,6 +2,12 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.23.1] - 2026-11-29
+
+### Fixed
+- **Your own validations count per site, like a teammate's.** A ticket that passed on QA and then moved to On Staging comes checked in **Validate all** on STG, without QA's verdict, instead of looking already validated. A run BLOCKED by QA's environment no longer sends the ticket to the end of STG's lane, and a validation on another site no longer hides a teammate's validation on this one. Runs saved before site ids count by their environment.
+- **A ticket's status color follows its site, not its name.** The status configured for the release gate (STG) is purple and any other site's is blue, so a status renamed in Jira and in **Sites & skills** keeps its color. A status no site uses is gray (green when done, red when blocked); before, a name with "qa" or "test" was blue even if no site used it.
+
 ## [1.23.0] - 2026-11-27
 
 ### Added

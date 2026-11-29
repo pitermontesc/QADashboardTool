@@ -1,7 +1,9 @@
 import { RESULT_META, resultLabel } from '../../shared/defaults';
 import { formatDmy } from '../../shared/dates';
 import { parseJiraBoardUrl } from '../../shared/jiraBoard';
-import type { JiraConnection, JiraState, Result, Settings, TestRun, TestType } from '../../shared/types';
+import { siteForStatus } from '../../shared/orchestrator';
+import { isReleaseGate } from '../../shared/queue';
+import type { JiraConnection, JiraState, QaConfig, Result, Settings, TestRun, TestType } from '../../shared/types';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from './icons';
 import { useLang, useText } from '../i18n';
@@ -143,11 +145,15 @@ export function JiraStatus({ jira, loading, detail = true }: { jira: JiraState; 
   );
 }
 
-/** Color tone for a Jira ticket status, based on its name. */
-export function ticketTone(status: string): string {
+/**
+ * Color tone for a Jira ticket status. A status configured for a site takes that site's color (the
+ * release gate's in the staging tone), so renaming statuses keeps the colors; any other status is
+ * muted unless its name says it is done or blocked.
+ */
+export function ticketTone(status: string, qa: QaConfig): string {
+  const site = siteForStatus(status, qa);
+  if (site) return isReleaseGate(site) ? 'stage' : 'prog';
   const s = status.toLowerCase();
-  if (/stag/.test(s)) return 'stage';
-  if (/qa|test/.test(s) && !/passed/.test(s)) return 'prog';
   if (/passed|done|closed|resuel/.test(s)) return 'ok';
   if (/block/.test(s)) return 'bad';
   return 'muted';
