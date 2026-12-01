@@ -247,9 +247,9 @@ describe('QA orchestrator', () => {
       notes: '',
       jiraComment: null,
       modules: [{
-        name: 'Work Orders', status: 'passed', minutes: 4, notes: '',
+        name: 'Work Orders', status: 'passed', warning: false, minutes: 4, notes: '',
         steps: [{ name: 'Open list', status: 'passed', notes: '' }, { name: 'Filter by status', status: 'skipped', notes: 'No data' }],
-      }, { name: 'Admin', status: 'passed', minutes: 1, notes: '', steps: [] }],
+      }, { name: 'Admin', status: 'passed', warning: false, minutes: 1, notes: '', steps: [] }],
       bugs: [{ title: 'Reports returns 500', severity: 'High', key: 'AVM-9000', link: '', module: 'Reports' }],
     });
     const { body: state } = await srv.call('GET', '/api/state');

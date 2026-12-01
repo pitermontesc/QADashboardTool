@@ -38,7 +38,7 @@ const remember = (text: Bi): Bi => {
 };
 
 type StepDef = [name: Bi, status: StepStatus, notes?: Bi];
-interface ModuleDef { name: Bi; status: StepStatus; minutes: number; notes?: Bi; steps: StepDef[] }
+interface ModuleDef { name: Bi; status: StepStatus; warning?: boolean; minutes: number; notes?: Bi; steps: StepDef[] }
 interface BugDef { title: Bi; severity: string; key: string; module: Bi }
 interface ReportDef { summary: Bi; build: string; notes: Bi; modules: ModuleDef[]; bugs: BugDef[] }
 
@@ -92,6 +92,33 @@ const SMOKE_GO: ReportDef = {
   ),
   modules: SMOKE_MODULES,
   bugs: [],
+};
+
+/**
+ * The smoke before SMOKE_GO on the same site, on the previous bundle: Work Orders failed and two areas
+ * had warnings, so the newer report shows what changed since.
+ */
+const SMOKE_BEFORE_MODULES: ModuleDef[] = SMOKE_MODULES.map((m) => {
+  if (m.name.en === 'Work Orders') {
+    return { ...m, status: 'failed', steps: [m.steps[0]!, [bi('Abrir el detalle de un WO', 'Open a WO detail'), 'failed', bi('W287 muestra una pantalla en blanco (500 en /api/work-orders/287)', 'W287 shows a blank screen (500 on /api/work-orders/287)')], m.steps[2]!] };
+  }
+  if (m.name.en === 'Reports') {
+    return { ...m, warning: true, notes: bi('WARN: los 3 reportes cargan, pero Indirect Labor tarda unos 9 s.', 'WARN: the 3 reports load, but Indirect Labor takes about 9 s.') };
+  }
+  if (m.name.en === 'Vendors / Customers') {
+    return { ...m, warning: true, notes: bi('WARN: la búsqueda de Customers ignora las tildes («Peña» no encuentra «Pena»).', 'WARN: the Customers search ignores accents ("Peña" does not find "Pena").') };
+  }
+  return m;
+});
+const SMOKE_BEFORE: ReportDef = {
+  summary: bi(
+    'Smoke en STG: NO-GO. 7 de 8 áreas pasan (2 con advertencias); el detalle de los Work Orders da una pantalla en blanco. Se reportó 1 bug.',
+    'Smoke on STG: NO-GO. 7 of 8 areas pass (2 with warnings); the Work Order detail shows a blank screen. 1 bug was reported.',
+  ),
+  build: 'v1.7.0 (main-91C3E0AA.js)',
+  notes: SMOKE_GO.notes,
+  modules: SMOKE_BEFORE_MODULES,
+  bugs: [{ title: bi('El detalle del WO W287 da una pantalla en blanco (500)', 'The detail of WO W287 shows a blank screen (500)'), severity: 'Critical', key: 'AVM-7049', module: bi('Work Orders', 'Work Orders') }],
 };
 
 const REGRESSION_NOGO: ReportDef = {
@@ -176,7 +203,7 @@ const JIRA_COMMENT = `**⚠️ QA Verdict: PASSED W/F**
 ### Not covered
 - ⚠️ Regression with accounting enabled: needs a shop with accounting on QA or STG.`;
 
-for (const def of [SMOKE_GO, REGRESSION_NOGO, ORCHESTRATOR_WF]) {
+for (const def of [SMOKE_GO, SMOKE_BEFORE, REGRESSION_NOGO, ORCHESTRATOR_WF]) {
   remember(def.summary);
   remember(def.notes);
   for (const m of def.modules) {
@@ -201,6 +228,7 @@ function details(def: ReportDef, lang: Lang, jiraComment: AutomationDetails['jir
       (m): ReportModule => ({
         name: m.name[lang],
         status: m.status,
+        warning: m.warning ?? false,
         minutes: m.minutes,
         notes: m.notes?.[lang] ?? '',
         steps: m.steps.map(([name, status, notes]) => ({ name: name[lang], status, notes: notes?.[lang] ?? '' })),
@@ -310,6 +338,7 @@ export function seedDemoData(dataDir: string, lang: Lang = 'es', now = Date.now(
       jiraComment: demoJiraComment('AVM-7057'),
     }),
     seededAutomation(lang, 'smoke', 'STG', 'STG', 'GO', SMOKE_GO, at(2, 8), 6, { typeId: 't0' }),
+    seededAutomation(lang, 'smoke', 'STG', 'STG', 'NO-GO', SMOKE_BEFORE, at(8, 8), 7, { typeId: 't0' }),
     seededAutomation(lang, 'regression', '#b333fb92', 'STG', 'NO-GO', REGRESSION_NOGO, at(5, 10), 74, {
       link: 'https://app.testomat.io/projects/avm/runs/b333fb92', typeId: 't1',
     }),

@@ -5,6 +5,7 @@ import { DEFAULT_JQL, defaultSettings, guessLang, localizeTypes } from '../share
 import { withCurrentSkills } from '../shared/orchestrator.js';
 import { automationTitle, runText, titleSubject } from './automation.js';
 import { AppLog, appLog } from './log.js';
+import { savedWarning } from './schemas.js';
 import { parseJiraBoardUrl } from '../shared/jiraBoard.js';
 import {
   LANGUAGES, type AppState, type Automation, type Backup, type BackupInfo, type JiraConnection, type JiraState, type JiraStep, type JiraTicket, type Lang,
@@ -146,6 +147,8 @@ export class Store {
         details: a.details
           ? {
               ...a.details,
+              // Before v1.25.0 a module had no warning flag: the smoke skill wrote WARN in its notes.
+              modules: a.details.modules.map((m) => ({ ...m, warning: savedWarning(m) })),
               // Before v1.24.0 a comment had no steps after it.
               jiraComment: a.details.jiraComment
                 ? { ...a.details.jiraComment, dismissed: a.details.jiraComment.dismissed ?? false, steps: a.details.jiraComment.steps ?? [], skippedSteps: a.details.jiraComment.skippedSteps ?? [] }
@@ -157,7 +160,15 @@ export class Store {
         // Before v1.9.2 the language Claude wrote in was not saved.
         // The app generated the title in the language the run was launched with: it is the best hint.
         lang: a.lang ?? guessLang([a.title, a.summary, a.details?.notes, ...(a.details?.modules ?? []).map((m) => m.name)].join(' ')),
-        translations: a.translations ?? {},
+        // A translation's modules take the warning of the original module in the same place.
+        translations: Object.fromEntries(
+          Object.entries(a.translations ?? {}).map(([lang, t]) => [
+            lang,
+            t?.details
+              ? { ...t, details: { ...t.details, modules: t.details.modules.map((m, i) => ({ ...m, warning: m.warning ?? (a.details?.modules[i] ? savedWarning(a.details.modules[i]!) : savedWarning(m)) })) } }
+              : t,
+          ]),
+        ),
         dryRun: a.dryRun ?? false,
         // Before v1.18.0 there was no full coverage.
         fullCoverage: a.fullCoverage ?? false,

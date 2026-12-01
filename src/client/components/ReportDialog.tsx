@@ -1,11 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { api } from '../api';
-import type { ActivityItem, Automation, JiraComment, JiraStep, ReportBug, ReportBugEdit, ReportModule, StepStatus, TestRun } from '../../shared/types';
+import type { ActivityItem, Automation, JiraComment, JiraStep, Lang, ReportBug, ReportBugEdit, ReportModule, StepStatus, TestRun } from '../../shared/types';
 import { KIND_LABEL, VERDICT_TONE, elapsedMin, reportIn } from './Automations';
 import { Icon } from './icons';
 import { useModalDialog } from './ui';
 import { useLang, useText } from '../i18n';
 import { dateTime, shortLabel } from '../../shared/dates';
+import { previousSmoke, smokeChanges, type ModuleState, type SmokeChanges } from '../../shared/smokeChanges';
 
 interface ReportDialogProps {
   automation: Automation;
@@ -33,6 +34,15 @@ const STATUS_TONE: Record<StepStatus, string> = { passed: 'ok', failed: 'bad', b
 const TEXT = {
   es: {
     status: { passed: 'Passed', failed: 'Failed', blocked: 'Blocked', skipped: 'Sin probar' } as Record<StepStatus, string>,
+    warning: 'Advertencia',
+    changesTitle: 'Cambios desde el smoke anterior',
+    changesOf: (when: string, verdict: string) => `Comparado con el smoke del ${when}${verdict ? ` (${verdict})` : ''} en este sitio.`,
+    bundleChanged: (before: string, after: string) => `Bundle nuevo: ${before} → ${after}`,
+    bundleSame: (bundle: string) => `Mismo bundle: ${bundle}`,
+    noChanges: (n: number) => `Ningún módulo cambió de estado (${n} ${n === 1 ? 'módulo' : 'módulos'}).`,
+    notThere: 'no estaba',
+    gone: 'no se probó esta vez',
+    stillWarning: (n: number, names: string) => `${n === 1 ? 'Sigue con advertencia' : `Siguen con advertencia (${n})`}: ${names}`,
     stepsOk: (done: number, total: number) => `${done}/${total} pasos OK`,
     title: (what: string) => `Reporte QA · ${what}`,
     start: 'Inicio', end: 'Fin', build: 'Build', running: 'En curso', close: 'Cerrar',
@@ -77,6 +87,15 @@ const TEXT = {
   },
   en: {
     status: { passed: 'Passed', failed: 'Failed', blocked: 'Blocked', skipped: 'Not tested' } as Record<StepStatus, string>,
+    warning: 'Warning',
+    changesTitle: 'Changes since the previous smoke',
+    changesOf: (when: string, verdict: string) => `Compared with the smoke of ${when}${verdict ? ` (${verdict})` : ''} on this site.`,
+    bundleChanged: (before: string, after: string) => `New bundle: ${before} → ${after}`,
+    bundleSame: (bundle: string) => `Same bundle: ${bundle}`,
+    noChanges: (n: number) => `No module changed state (${n} ${n === 1 ? 'module' : 'modules'}).`,
+    notThere: 'not there',
+    gone: 'not tested this time',
+    stillWarning: (n: number, names: string) => `${n === 1 ? 'Still with a warning' : `Still with a warning (${n})`}: ${names}`,
     stepsOk: (done: number, total: number) => `${done}/${total} steps OK`,
     title: (what: string) => `QA report · ${what}`,
     start: 'Start', end: 'End', build: 'Build', running: 'Running', close: 'Close',
@@ -122,26 +141,62 @@ const TEXT = {
 };
 type Text = typeof TEXT.es;
 
-function StatusPill({ status, t }: { status: StepStatus; t: Text }) {
+const STATE_TONE: Record<ModuleState, string> = { ...STATUS_TONE, warning: 'warn' };
+
+function StatusPill({ status, warning = false, t }: { status: StepStatus; warning?: boolean; t: Text }) {
+  const state: ModuleState = status === 'passed' && warning ? 'warning' : status;
   return (
-    <span className={`status-pill tone-${STATUS_TONE[status]}`}>
+    <span className={`status-pill tone-${STATE_TONE[state]}`}>
       <i />
-      {t.status[status]}
+      {state === 'warning' ? t.warning : t.status[status]}
     </span>
+  );
+}
+
+const stateLabel = (state: ModuleState, t: Text): string => (state === 'warning' ? t.warning : t.status[state]);
+
+/** What changed on the site since its previous smoke: the bundle, and each module that changed state. */
+function SmokeChangesBlock({ changes, moduleCount, t, lang }: { changes: SmokeChanges; moduleCount: number; t: Text; lang: Lang }) {
+  const { previous, build, changed, stillWarning } = changes;
+  return (
+    <section className="rep-changes">
+      <h3 className="rep-h">{t.changesTitle}</h3>
+      <p className="hint">{t.changesOf(dateTime(previous.startedAt, lang), previous.verdict ?? '')}</p>
+      {build.before && build.after && (
+        <p className={build.before === build.after ? 'hint' : 'rep-changes-build'}>
+          {build.before === build.after ? t.bundleSame(build.after) : t.bundleChanged(build.before, build.after)}
+        </p>
+      )}
+      {changed.length === 0 ? (
+        <p className="hint">{t.noChanges(moduleCount)}</p>
+      ) : (
+        <ul className="rep-changes-list">
+          {changed.map((c, i) => (
+            <li key={i}>
+              <span className="rep-changes-name">{c.name}</span>
+              <span className={c.before ? `tone-${STATE_TONE[c.before]}` : 'hint'}>{c.before ? stateLabel(c.before, t) : t.notThere}</span>
+              <span aria-hidden="true">→</span>
+              <b className={c.after ? `tone-${STATE_TONE[c.after]}` : 'hint'}>{c.after ? stateLabel(c.after, t) : t.gone}</b>
+            </li>
+          ))}
+        </ul>
+      )}
+      {stillWarning.length > 0 && <p className="hint">{t.stillWarning(stillWarning.length, stillWarning.join(', '))}</p>}
+    </section>
   );
 }
 
 function ModuleBlock({ module, t }: { module: ReportModule; t: Text }) {
   const done = module.steps.filter((s) => s.status === 'passed').length;
   return (
-    <details className={`rep-module tone-${STATUS_TONE[module.status]}`} open={module.status !== 'passed'}>
+    <details className={`rep-module tone-${module.warning && module.status === 'passed' ? 'warn' : STATUS_TONE[module.status]}`} open={module.status !== 'passed' || module.warning}>
       <summary>
         <span className="rep-module-name">{module.name}</span>
         <span className="hint">
           {module.steps.length > 0 && t.stepsOk(done, module.steps.length)}
           {module.minutes !== null && ` · ${module.minutes} min`}
         </span>
-        <StatusPill status={module.status} t={t} />
+        <StatusPill status={module.status} warning={module.warning} t={t} />
       </summary>
       {module.notes && <p className="rep-notes">{module.notes}</p>}
       {module.steps.length > 0 && (
@@ -472,6 +527,10 @@ export function ReportDialog({ automation: a, run, automations, onClose, onStop,
   const activity = useActivity(a, !shared);
   const report = reportIn(a, lang);
   const { summary, details } = report;
+  // A smoke is compared with the previous one on its site; not a teammate's, which this Mac's runs do not follow.
+  const previous = !shared && details ? previousSmoke(a, automations) : null;
+  const previousDetails = previous ? reportIn(previous, lang).details : null;
+  const changes = details && previous && previousDetails ? smokeChanges(details, previousDetails, previous) : null;
   // A teammate's report is shown as they have it: it is not translated from this Mac.
   const pending = report.pending && !shared;
   const translation = useTranslation(a, onUpdate, !shared);
@@ -566,6 +625,8 @@ export function ReportDialog({ automation: a, run, automations, onClose, onStop,
             )}
 
             {summary && <p className="rep-summary">{summary}</p>}
+
+            {changes && details && <SmokeChangesBlock changes={changes} moduleCount={details.modules.length} t={t} lang={lang} />}
 
             <h3 className="rep-h">{t.modules} {details && details.modules.length > 0 && <span className="hint">({details.modules.length})</span>}</h3>
             {details && details.modules.length > 0 ? (

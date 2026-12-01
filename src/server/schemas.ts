@@ -155,10 +155,32 @@ function normalizeVerdict(raw: string): string {
   return v;
 }
 
+/** "warning", "passed with warnings", "GO W/C"…: it works, with a caveat. Stored as passed plus `warning`. */
+const WARNING_STATUS = /^(warn|warning|warnings|caveat|caveats|pass(ed)? (with|w\/) (warnings?|caveats?)|go w\/c|go with caveats)$/;
+/** Notes that open with a warning tag, as the smoke skill writes them ("WARN: …", "WARN (cosmetic): …"). */
+const WARNING_NOTES = /^\s*(warn(ing)?|advertencia|aviso)\b/i;
+
+/** Whether a saved module has a caveat: its flag, or for one saved before v1.25.0, passed with notes that open with WARN. */
+export const savedWarning = (m: { status: string; notes: string; warning?: boolean }): boolean =>
+  m.warning ?? (m.status === 'passed' && WARNING_NOTES.test(m.notes));
+
+/**
+ * A module's status, with `warning` set when it passed with a caveat: reported as status "warning",
+ * or (reports from before v1.25.0) as passed with notes that open with WARN.
+ */
+const withWarning = (raw: unknown): unknown => {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw;
+  const m = raw as { status?: unknown; notes?: unknown; warning?: unknown };
+  const status = typeof m.status === 'string' ? m.status.toLowerCase().replace(/[\s_-]+/g, ' ').trim() : '';
+  if (WARNING_STATUS.test(status)) return { ...m, warning: true };
+  if (m.warning === undefined && typeof m.notes === 'string' && WARNING_NOTES.test(m.notes)) return { ...m, warning: true };
+  return m;
+};
+
 /** "PASS", "OK", "FAIL", "not tested"… → passed / failed / blocked / skipped. */
 function normalizeStepStatus(raw: string): string {
   const v = raw.toLowerCase().replace(/[\s_-]+/g, ' ').trim();
-  if (/^(pass|passed|ok|go|success)$/.test(v)) return 'passed';
+  if (/^(pass|passed|ok|go|success)$/.test(v) || WARNING_STATUS.test(v)) return 'passed';
   if (/^(fail|failed|error|no go|ko)$/.test(v)) return 'failed';
   if (/^(skip|skipped|not tested|not run|n\/a|na)$/.test(v)) return 'skipped';
   if (/^(block|blocked|incomplete)$/.test(v)) return 'blocked';
@@ -236,13 +258,20 @@ export function readJiraSteps(raw: unknown[], ticket: string, skipped: string[] 
 export const automationDetailsSchema = z.object({
   build: clipped(200),
   modules: capped(
-    z.object({
-      name: clippedName(200),
-      status: stepStatus,
-      minutes: reportedMinutes,
-      notes: clipped(2000),
-      steps: capped(z.object({ name: clippedName(500), status: stepStatus, notes: clipped(2000) }), 500),
-    }),
+    z.preprocess(
+      withWarning,
+      z
+        .object({
+          name: clippedName(200),
+          status: stepStatus,
+          warning: z.boolean().default(false),
+          minutes: reportedMinutes,
+          notes: clipped(2000),
+          steps: capped(z.object({ name: clippedName(500), status: stepStatus, notes: clipped(2000) }), 500),
+        })
+        // Only a module that passed can have a caveat; a failed one is just failed.
+        .transform((m) => ({ ...m, warning: m.warning && m.status === 'passed' })),
+    ),
     100,
   ),
   bugs: capped(

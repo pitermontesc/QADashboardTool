@@ -2,6 +2,13 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.25.0] - 2026-12-01
+
+### Added
+- **Changes since the previous smoke.** The last five smokes were GO W/C with nearly the same 4 or 5 warnings out of 22 areas, so finding what was new meant reading every module. A smoke's report now opens with what changed since the previous smoke on its site: whether the frontend bundle is new, each module whose state changed, appeared or went away, and the warnings that stay. A BLOCKED smoke that tested nothing is skipped as the comparison point.
+- **Warning, a module's own state.** A module that works but has a caveat to review shows **Warning** in yellow and opens on its own. Claude is asked to report it as status `warning` (never `passed`); it is kept as passed plus a `warning` flag, so it counts as passed and a teammate's app before 1.25.0 still reads it. Reports from before, whose notes open with WARN, read the same way.
+- The assistant sees which modules have a warning, with the note.
+
 ## [1.24.1] - 2026-12-01
 
 ### Added

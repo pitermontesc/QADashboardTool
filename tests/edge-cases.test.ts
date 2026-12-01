@@ -273,7 +273,7 @@ describe('Translation with broken responses', () => {
     });
     const { body } = await srv.call('POST', `/api/automation/${id}/translate`, { lang: 'en' });
     expect(body.translations.en.details.modules).toEqual([
-      { name: 'Sign in', status: 'failed', minutes: null, notes: '', steps: [{ name: 'Enter', status: 'failed', notes: 'HTTP 500' }] },
+      { name: 'Sign in', status: 'failed', warning: false, minutes: null, notes: '', steps: [{ name: 'Enter', status: 'failed', notes: 'HTTP 500' }] },
     ]);
     expect(body.translations.en.details.bugs).toEqual([{ title: 'Login returns 500', severity: 'High', key: 'AVM-1', link: '', module: '' }]);
   });

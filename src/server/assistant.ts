@@ -64,7 +64,8 @@ export function assistantContext(state: AppState, now = Date.now()) {
         startedAt: new Date(a.startedAt).toISOString(), finishedAt: a.finishedAt === null ? null : new Date(a.finishedAt).toISOString(),
         summary: cut(translated?.summary ?? a.summary, 1200),
         modules: (details?.modules ?? []).map((m) => ({
-          name: m.name, status: m.status,
+          name: m.name, status: m.status === 'passed' && m.warning ? 'warning' : m.status,
+          ...(m.status === 'passed' && m.warning ? { warning: cut(m.notes, 300) } : {}),
           problems: m.steps.filter((s) => s.status !== 'passed').map((s) => ({ step: s.name, status: s.status, notes: cut(s.notes, 200) })),
         })),
         bugs: (details?.bugs ?? []).map((b) => ({ key: b.key, title: b.title, severity: b.severity, module: b.module })),

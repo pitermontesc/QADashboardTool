@@ -74,7 +74,7 @@ describe('Data language and Jira comment', () => {
     expect(run).toMatchObject({ title: 'Smoke STG with Claude · GO', notes: 'Verdict GO.\n[EN] Todo pasa' });
     // The text is translated; statuses and steps come from the original.
     expect(auto.translations.en.details.modules).toEqual([
-      { name: '[EN] Login', status: 'passed', minutes: null, notes: '', steps: [{ name: '[EN] Entrar', status: 'passed', notes: '' }, { name: 'Salir', status: 'skipped', notes: '' }] },
+      { name: '[EN] Login', status: 'passed', warning: false, minutes: null, notes: '', steps: [{ name: '[EN] Entrar', status: 'passed', notes: '' }, { name: 'Salir', status: 'skipped', notes: '' }] },
     ]);
     expect(auto.translations.en.details.notes).toBe('[EN] Sin novedades');
     expect(auto.summary).toBe('Todo pasa');

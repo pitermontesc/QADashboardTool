@@ -141,6 +141,8 @@ export interface ReportStep {
 export interface ReportModule {
   name: string;
   status: StepStatus;
+  /** It passed, but with a caveat to review (a smoke's GO W/C areas). */
+  warning: boolean;
   minutes: number | null;
   notes: string;
   steps: ReportStep[];
