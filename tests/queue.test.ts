@@ -14,13 +14,19 @@ import { startServer } from './helpers';
  * then the oldest ticket. Nothing in the queue starts without having been asked for.
  */
 
+/**
+ * Created this many days ago, so the ticket ages against the real clock the app uses: all under
+ * AGE_STEP_DAYS, so no ticket moves up a priority level (fixed dates did, weeks after they were written).
+ */
+const daysAgo = (days: number): string => new Date(Date.now() - days * 24 * 60 * 60_000).toISOString();
+
 /** Jira with tickets the test can change: [key, status, priority, created]. */
 const tickets: Array<[string, string, string, string]> = [
-  ['AVM-1', 'On QA', 'Medium', '2026-11-01T10:00:00.000-0500'],
-  ['AVM-2', 'On QA', 'Highest', '2026-11-20T10:00:00.000-0500'],
-  ['AVM-3', 'On QA', 'Medium', '2026-10-01T10:00:00.000-0500'],
-  ['AVM-4', 'On Staging', 'Low', '2026-11-05T10:00:00.000-0500'],
-  ['AVM-5', 'Test', 'Highest', '2026-11-05T10:00:00.000-0500'],
+  ['AVM-1', 'On QA', 'Medium', daysAgo(20)],
+  ['AVM-2', 'On QA', 'Highest', daysAgo(5)],
+  ['AVM-3', 'On QA', 'Medium', daysAgo(25)],
+  ['AVM-4', 'On Staging', 'Low', daysAgo(15)],
+  ['AVM-5', 'Test', 'Highest', daysAgo(15)],
 ];
 const jira: typeof fetch = async () =>
   Response.json({
@@ -126,7 +132,7 @@ describe('One run at a time per site', () => {
     await srv.call('POST', '/api/queue', { keys: ['AVM-1'] });
     launchFails = true;
     await finish('QA', 'GO');
-    await expect.poll(async () => (await state()).queue.paused.qa).toMatch(/No se encontró Claude Code/);
+    await expect.poll(async () => (await state()).queue.paused.qa).toMatch(/^Claude no pudo empezar: No se encontró Claude Code/);
     expect(await queued()).toEqual(['AVM-1']);
 
     launchFails = false;

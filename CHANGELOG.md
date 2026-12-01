@@ -2,6 +2,15 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.23.2] - 2026-11-30
+
+### Fixed
+- **An orchestrator run no longer dies when its executor tests for more than 10 minutes.** With no window, Claude Code stopped background agents 10 minutes after its last turn, and the orchestrator ends its turn while its executors test: the executor was killed midway and the run ended BLOCKED "without reporting a result". QA runs now wait for their agents; the app's 4-hour limit still applies.
+- The Run queue card no longer starts every pause reason with "Claude could not start"; that line is only for a run Claude Code could not start.
+
+### Changed
+- **An expired sign-in session pauses its site after the first run, not the second.** When a run ends BLOCKED because the SSO session of QA or STG expired in Chrome (Claude never types passwords), its site pauses with **Sign in to … in the Chrome Claude uses, then Resume**. A queued run so blocked waits first in line and keeps its retry, since nothing was tested.
+
 ## [1.23.1] - 2026-11-29
 
 ### Fixed

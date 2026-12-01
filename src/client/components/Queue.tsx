@@ -15,7 +15,6 @@ const TEXT = {
     runningNow: (what: string) => `En curso: ${what}`,
     free: 'Libre',
     paused: 'En pausa',
-    pausedWhy: (why: string) => `Claude no pudo empezar: ${why}`,
     resume: 'Reanudar',
     up: (what: string) => `Subir ${what}`,
     down: (what: string) => `Bajar ${what}`,
@@ -41,7 +40,6 @@ const TEXT = {
     runningNow: (what: string) => `Running: ${what}`,
     free: 'Free',
     paused: 'Paused',
-    pausedWhy: (why: string) => `Claude could not start: ${why}`,
     resume: 'Resume',
     up: (what: string) => `Move ${what} up`,
     down: (what: string) => `Move ${what} down`,
@@ -116,7 +114,7 @@ export function QueuePanel({ state, onMove, onRemove, onResume }: QueuePanelProp
             </div>
             {why !== undefined && (
               <div className="queue-paused">
-                <span className="text-bad">{t.pausedWhy(why)}</span>
+                <span className="text-bad">{why}</span>
                 <button className="btn small" onClick={() => onResume(site.id)}>{t.resume}</button>
               </div>
             )}

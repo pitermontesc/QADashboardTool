@@ -67,6 +67,16 @@ export function isEnvironmentBlock(a: Pick<Automation, 'verdict' | 'summary'>): 
   return UNREPORTED.test(a.summary) || ENVIRONMENT.test(a.summary) || USAGE_LIMIT.test(a.summary);
 }
 
+/**
+ * The site's sign-in session (SSO) ended in the Chrome Claude uses. Claude never types passwords, so
+ * every run on that site blocks the same way until the QA signs in again.
+ */
+const SESSION_EXPIRED =
+  /\b(sso|session|sesi[oó]n)\b[^\n]{0,80}?(expir|venci|caduc)|\bexpired\b[^\n]{0,20}\b(sso|session|login)\b|keycloak|sign[- ]?in page|login page|p[aá]gina de (login|inicio de sesi[oó]n)|(no|without) (test )?credentials|sin credenciales/i;
+
+export const isSessionExpired = (a: Pick<Automation, 'verdict' | 'summary'>): boolean =>
+  a.verdict === 'BLOCKED' && !STOPPED.test(a.summary) && SESSION_EXPIRED.test(a.summary);
+
 export const isUsageLimit = (a: Pick<Automation, 'verdict' | 'summary'>): boolean => a.verdict === 'BLOCKED' && USAGE_LIMIT.test(a.summary);
 
 // ── How long a run takes ──────────────────────────────────────────────────────────────────────────

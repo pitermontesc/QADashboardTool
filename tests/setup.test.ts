@@ -222,7 +222,7 @@ describe('Setup check in the app', () => {
       if (state.queue.paused.stg) break;
       await new Promise((r) => setTimeout(r, 10));
     }
-    expect(state.queue.paused.stg).toBe('Claude Code no tiene la sesión iniciada en esta Mac. Mira Tipos y ajustes → Preparar esta Mac');
+    expect(state.queue.paused.stg).toBe('Claude no pudo empezar: Claude Code no tiene la sesión iniciada en esta Mac. Mira Tipos y ajustes → Preparar esta Mac');
     expect(state.queue.items.map((q: { kind: string; site: string }) => `${q.kind}@${q.site}`)).toEqual(['smoke@stg']);
     expect(jobs).toHaveLength(2);
     await srv.call('POST', '/api/queue/resume', { site: 'stg' });

@@ -17,7 +17,7 @@ import {
 } from './claudeRunner.js';
 import { ASSISTANT_SCHEMA, assistantContext, assistantPrompt, assistantSystem, parseAssistantReply, type AssistantRunner } from './assistant.js';
 import { findSite, isTicketKey, readyStatuses, siteForStatus } from '../shared/orchestrator.js';
-import { isEnvironmentBlock, isUsageLimit, laneOf, queuePosition, ticketsToValidate } from '../shared/queue.js';
+import { isEnvironmentBlock, isSessionExpired, isUsageLimit, laneOf, queuePosition, ticketsToValidate } from '../shared/queue.js';
 import { claimFor, teamClaims } from '../shared/claims.js';
 import { VERDICTS_BY_KIND, automationTitle, reportInstruction, runForAutomation } from './automation.js';
 import {
@@ -848,7 +848,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
         } else {
           // Claude Code could not start: the run waits at the head of its lane until the user resumes it.
           store.requeueFirst(item);
-          store.setLanePaused(item.site, message(err));
+          store.setLanePaused(item.site, lang() === 'en' ? `Claude could not start: ${message(err)}` : `Claude no pudo empezar: ${message(err)}`);
           log.warn('queue.pause', { site: item.site, reason: message(err) });
         }
       }
@@ -865,19 +865,35 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
 
   /**
    * What a finished run means for the queue: a ticket BLOCKED by the environment is retried once at
-   * the end of its site; a used-up Claude plan pauses every site with runs waiting; two runs in a row
-   * BLOCKED by the environment pause their site; and when a whole batch is done, its summary is kept.
+   * the end of its site; a used-up Claude plan pauses every site with runs waiting; an expired sign-in
+   * session pauses its site at once, with the queued run back first and its retry kept; two runs in a
+   * row BLOCKED by the environment pause their site; and when a whole batch is done, its summary is kept.
    */
   const afterFinish = (a: Automation): void => {
     const { automations, queue, settings } = store.getState();
     const en = settings.language === 'en';
     const site = laneOf(a, settings.qa);
-    if (a.queued && a.kind === 'orchestrator' && a.queued.retries < 1 && isEnvironmentBlock(a) && !isUsageLimit(a)) {
+    const expired = isSessionExpired(a) && !isUsageLimit(a);
+    if (a.queued && expired) {
+      // Nothing was tested: it runs first, as it was, once the QA signs in and resumes.
+      const [again] = store.enqueue([{ kind: a.kind, target: a.target, site, dryRun: a.dryRun, fullCoverage: a.fullCoverage, batch: a.queued.batch, retries: a.queued.retries }]);
+      store.requeueFirst(again!);
+      log.info('queue.requeue', { target: a.target, site, reason: 'sign-in session expired' });
+    } else if (a.queued && a.kind === 'orchestrator' && a.queued.retries < 1 && isEnvironmentBlock(a) && !isUsageLimit(a)) {
       store.enqueue([{ kind: a.kind, target: a.target, site, dryRun: a.dryRun, fullCoverage: a.fullCoverage, batch: a.queued.batch, retries: a.queued.retries + 1 }]);
       log.info('queue.retry', { target: a.target, site, reason: 'BLOCKED by the environment' });
     }
     const waiting = new Set(store.getState().queue.items.map((q) => q.site));
-    if (isUsageLimit(a)) {
+    if (expired && waiting.has(site) && queue.paused[site] === undefined) {
+      const where = settings.qa.sites.find((s) => s.id === site);
+      const name = where?.name ?? site;
+      const url = where?.url ?? '';
+      const why = en
+        ? `The ${name} sign-in session expired in Chrome and Claude does not type passwords. Sign in${url ? ` to ${url}` : ''} in the Chrome Claude uses, then Resume. Last run: ${a.summary}`
+        : `La sesión de ${name} expiró en Chrome y Claude no escribe contraseñas. Inicia sesión${url ? ` en ${url}` : ''} en el Chrome que usa Claude y pulsa Reanudar. La última: ${a.summary}`;
+      store.setLanePaused(site, why.slice(0, 500));
+      log.warn('queue.pause', { site, reason: 'sign-in session expired' });
+    } else if (isUsageLimit(a)) {
       const why = en ? `Claude's usage limit was reached: ${a.summary}` : `Se alcanzó el límite de uso de Claude: ${a.summary}`;
       for (const lane of waiting) {
         if (queue.paused[lane] !== undefined) continue;

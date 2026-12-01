@@ -78,6 +78,15 @@ export function cleanEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+/**
+ * Environment of a QA run. In `-p` mode Claude Code stops background agents 10 minutes after its
+ * last turn, and the orchestrator ends its turn while its executors test in the background: they
+ * were killed midway and the run ended without a report. `0` waits for them; MAX_RUN_MS still bounds it.
+ */
+export function runEnv(): NodeJS.ProcessEnv {
+  return { ...cleanEnv(), CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0' };
+}
+
 export const launchClaude: ClaudeLauncher = (job) => {
   const bin = findClaude();
   mkdirSync(LOGS_DIR, { recursive: true });
@@ -87,7 +96,7 @@ export const launchClaude: ClaudeLauncher = (job) => {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, [...CLAUDE_ARGS, job.prompt], {
       cwd: RUNS_DIR,
-      env: cleanEnv(),
+      env: runEnv(),
       detached: true,
       stdio: ['ignore', fd, fd],
     });
