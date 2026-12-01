@@ -119,7 +119,8 @@ describe('App', () => {
     expect(rows()).toBe(100);
 
     for (const id of ids) await srv.call('DELETE', `/api/runs/${id}`);
-  });
+    // 130 runs through the API and three renders: slow on a busy CI runner, not stuck (it timed out at 5 s there).
+  }, 30_000);
 
   it('the regression dialog names the site the regression runs on, as set in the settings', async () => {
     const { body } = await srv.call('GET', '/api/state');
