@@ -315,7 +315,7 @@ Types marked with ★ are highlighted on the dashboard with their latest run (se
 The dashboard's **★ Smoke** card has two buttons, one per site: **▷ Smoke on QA** (qa.alpinevm.com) and **▷ Smoke on STG** (staging.alpinevm.com). Both launch the Claude Code `/avm-qa-skills:avm-smoke-tester` skill, the quick post-deploy smoke test:
 
 1. **Click the button for the site you want to test.** No other input is needed. The app shows the notice **Smoke on QA running in the background** and the button changes to **Running · QA · N min**.
-2. The smoke test walks the happy path of login, navigation, Work Orders, Reports, the Mass Upload/Update wizards, Purchase Orders, Vendors/Customers and Admin, without creating data. It ends with a **GO / NO-GO** verdict and a markdown summary; you decide where to post it.
+2. The smoke test walks the happy path of login, navigation, Work Orders, Reports, the Mass Upload/Update wizards, Purchase Orders, Vendors/Customers and Admin, without creating data. It ends with a **GO**, **GO W/C** (GO WITH CAVEATS: nothing failed, but warnings or skipped areas need a look before the release) or **NO-GO** verdict and a markdown summary; you decide where to post it.
 3. When it finishes, **Claude reports the result to the app** and the smoke test is logged automatically (see [Automated QA runs in Runs and on the dashboard](#automated-qa-runs-in-runs-and-on-the-dashboard)).
 
 If you need both sites, click both buttons: QA and STG run at the same time. If a ticket, the regression or another run is already running on that site, the smoke test waits in the site's queue (see [the run queue](#validate-all-tickets-the-run-queue)). The buttons appear on any test type whose name contains "Smoke" and that is marked with ★. The sites are configured in **Types & settings → Sites & skills** (section 8).
@@ -329,7 +329,7 @@ The dashboard's **★ Regression** card has the **▷ Run regression** button. I
 1. **Click "Run regression"** on the Regression card.
 2. **Paste the testomat.io test run**: the run link or its ID, for example `#b333fb92`. It is optional; if you leave it empty, the skill picks the right test run or reports **BLOCKED** if it cannot. Below, you see the exact prompt Claude will receive.
 3. Click **Run**. The app shows the notice **Regression running in the background** and the card button changes to **Running**.
-4. The skill validates each TC in the browser, marks the results in testomat.io, documents the bugs, creates the Jira epic with its work items and ends with a **GO / NO-GO** verdict.
+4. The skill validates each TC in the browser, marks the results in testomat.io, documents the bugs, creates the Jira epic with its work items and ends with a **GO**, **GO W/C** or **NO-GO** verdict.
 5. When it finishes, **Claude reports the result to the app** and the regression is logged automatically (see below).
 
 > **Test mode.** Check **Test mode: read-only in Jira and testomat.io** in the dialog to try a regression without leaving anything behind: Claude validates the test cases in the browser as usual, but does not create the epic, suite tasks, bugs or summary comment in Jira, and does not mark results in testomat.io. The run is titled **Regression … (test mode)**, its report says so, lists the bugs without Jira keys and notes what it would have created; the app never offers a Jira comment for it. Its run is tagged **Test mode** in **Runs** and does not count in the dashboard's numbers: cases it did not run would otherwise pull the pass rate down.
@@ -351,8 +351,8 @@ How the verdict maps to the run result:
 
 | Run | Test type | Verdict → Result |
 | --- | --- | --- |
-| Smoke on QA / STG | ★ Smoke | GO → **Passed** · NO-GO → **Failed** · BLOCKED → **Blocked** |
-| Regression | ★ Regression | GO → **Passed** · NO-GO → **Failed** · BLOCKED → **Blocked** |
+| Smoke on QA / STG | ★ Smoke | GO, GO W/C → **Passed** · NO-GO → **Failed** · BLOCKED → **Blocked** |
+| Regression | ★ Regression | GO, GO W/C → **Passed** · NO-GO → **Failed** · BLOCKED → **Blocked** |
 | QA orchestrator | Functional (with the ticket) | PASSED and PASSED W/F → **Passed** · FAILED → **Failed** · BLOCKED → **Blocked** |
 
 The dashboard also shows them in the **Automated QA runs** section:
@@ -360,7 +360,7 @@ The dashboard also shows them in the **Automated QA runs** section:
 !["Automated QA runs" section: smoke running on STG, AVM-7061 orchestrator PASSED W/F, QA smoke GO and regression NO-GO](img/20-automated-qa-runs.png)
 
 - **Running**: Claude is still working in the background. The app checks every 10 seconds whether there is a result, without you having to reload.
-- **With a verdict** (GO, NO-GO, BLOCKED, PASSED, PASSED W/F, FAILED): Claude finished and reported the cases, the bugs, a short summary and, if there is one, the link to the report, epic or comment (↗ icon). The app notifies you with, for example, "Smoke STG: GO" and, in the desktop app, with a system notification.
+- **With a verdict** (GO, GO W/C, NO-GO, BLOCKED, PASSED, PASSED W/F, FAILED; GO W/C and PASSED W/F in yellow, since they pass with something to review): Claude finished and reported the cases, the bugs, a short summary and, if there is one, the link to the report, epic or comment (↗ icon). The app notifies you with, for example, "Smoke STG: GO" and, in the desktop app, with a system notification.
 - **No result**: more than 12 hours passed without a report. Click the **×** to stop and dismiss it: its "In progress" run is removed too.
 
 If Claude finishes without sending the result (for example, because it failed or was cut off), the app closes the run as **BLOCKED** with its last message, so it never stays "running". A run that goes over 4 hours stops on its own.

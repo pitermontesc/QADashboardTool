@@ -220,7 +220,7 @@ describe('QA orchestrator', () => {
   it('a smoke that could not be tested is reported as BLOCKED', async () => {
     launched.length = 0;
     const { body: automation } = await srv.call('POST', '/api/smoke', { site: 'stg' });
-    expect(launched[0]).toContain('verdict (GO, NO-GO o BLOCKED; usa BLOCKED si no se pudo probar');
+    expect(launched[0]).toContain('verdict (GO, GO W/C, NO-GO o BLOCKED; usa BLOCKED si no se pudo probar');
     const done = await srv.call('POST', `/api/automation/${automation.id}/result`, { verdict: 'incomplete', blocked: 8, summary: 'No browser' });
     expect(done.body.verdict).toBe('BLOCKED');
     const run = (await srv.call('GET', '/api/state')).body.runs.find((r: { id: string }) => r.id === automation.runId);

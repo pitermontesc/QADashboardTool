@@ -124,7 +124,8 @@ export interface JiraConfigInput {
 
 export type AutomationKind = 'smoke' | 'regression' | 'orchestrator';
 /** GO / NO-GO for smoke and regression; PASSED… / BLOCKED for the ticket orchestrator. */
-export const VERDICTS = ['GO', 'NO-GO', 'PASSED', 'PASSED W/F', 'FAILED', 'BLOCKED'] as const;
+/** GO W/C: GO WITH CAVEATS, no failure but warnings or skipped areas to review before the release. */
+export const VERDICTS = ['GO', 'GO W/C', 'NO-GO', 'PASSED', 'PASSED W/F', 'FAILED', 'BLOCKED'] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
 export const STEP_STATUSES = ['passed', 'failed', 'blocked', 'skipped'] as const;

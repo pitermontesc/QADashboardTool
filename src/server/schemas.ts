@@ -145,11 +145,12 @@ export const jiraConfigSchema = z.object({
   token: z.string().trim().max(500).optional(),
 });
 
-/** "no go" → "NO-GO", "passed with findings" → "PASSED W/F", "incomplete" → "BLOCKED". */
+/** "no go" → "NO-GO", "go with caveats" → "GO W/C", "passed with findings" → "PASSED W/F", "incomplete" → "BLOCKED". */
 function normalizeVerdict(raw: string): string {
   const v = raw.toUpperCase().replace(/[\s_]+/g, ' ').trim();
   if (/^NO[ -]?GO$/.test(v)) return 'NO-GO';
   if (/^PASSED (W\/F|WITH FINDINGS)$/.test(v)) return 'PASSED W/F';
+  if (/^GO (W\/C|WITH CAVEATS|CON (ADVERTENCIAS|SALVEDADES|AVISOS))$/.test(v)) return 'GO W/C';
   if (/^(INCOMPLETE|INCOMPLETO|NOT TESTED|SKIPPED)$/.test(v)) return 'BLOCKED';
   return v;
 }
@@ -321,7 +322,8 @@ export const storedAutomationSchema = z.object({
   env: z.string().max(100),
   startedAt: z.number(),
   finishedAt: z.number().nullable(),
-  verdict: z.enum(VERDICTS).nullable(),
+  // A verdict this version does not know (from a teammate's newer app) is read as none, not as an unreadable file.
+  verdict: z.enum(VERDICTS).nullable().catch(null),
   summary: z.string().max(5000),
   link: httpUrlOrEmpty.default(''),
   details: automationDetailsSchema.nullable(),

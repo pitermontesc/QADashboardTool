@@ -95,8 +95,24 @@ export class Store {
     this.backupsDir = path.join(path.dirname(file), 'backups');
     this.data = this.load();
     this.log.hide(this.data.jira.token);
+    this.reclassifyCaveats();
     // Data from earlier versions may have app texts in the other language.
     this.localizeAll();
+  }
+
+  /**
+   * Before v1.24.1 the dashboard had no GO W/C, so a smoke or regression GO WITH CAVEATS was saved as
+   * GO; its summary says so. Its test run's title and notes follow, unless the user edited them.
+   */
+  private reclassifyCaveats(): void {
+    for (const a of this.data.automations) {
+      if (a.verdict !== 'GO' || !/GO WITH CAVEATS|GO CON (ADVERTENCIAS|SALVEDADES|AVISOS)/i.test(a.summary.slice(0, 300))) continue;
+      a.verdict = 'GO W/C';
+      const run = this.data.runs.find((r) => r.id === a.runId);
+      if (!run) continue;
+      if (run.title.endsWith(' · GO')) run.title = `${run.title} W/C`;
+      run.notes = run.notes.replace(/^(Veredicto|Verdict) GO\./, '$1 GO W/C.');
+    }
   }
 
   /** Default types and app-generated titles and notes in the current language (leaves user edits alone). */

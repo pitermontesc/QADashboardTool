@@ -2,6 +2,15 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.24.1] - 2026-12-01
+
+### Added
+- **GO W/C (GO WITH CAVEATS) for smoke and regression.** The skills close with GO, GO WITH CAVEATS, NO-GO or INCOMPLETE, but the dashboard only took GO, so a run with warnings or skipped areas was saved as a clean GO: 12 of the first 22 smokes. Now it is **GO W/C**, in yellow like PASSED W/F, and counts as passed; Claude is told what it means and never to send it as GO. "go with caveats" and "GO con advertencias" are read as GO W/C.
+
+### Changed
+- **Earlier runs are reclassified when the app opens:** a smoke or regression saved as GO whose summary says GO WITH CAVEATS becomes GO W/C, and its record in Runs too, unless you edited its title or notes.
+- **A verdict this version does not know is read as none**, so a teammate's file from a newer app is not unreadable. Apps before 1.24.1 cannot read a teammate's file with GO W/C: the whole team should update.
+
 ## [1.24.0] - 2026-11-30
 
 ### Added

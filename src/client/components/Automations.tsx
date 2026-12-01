@@ -59,7 +59,7 @@ const TEXT = {
 };
 
 export const VERDICT_TONE: Record<Verdict, string> = {
-  GO: 'ok', PASSED: 'ok', 'PASSED W/F': 'warn', BLOCKED: 'warn', 'NO-GO': 'bad', FAILED: 'bad',
+  GO: 'ok', 'GO W/C': 'warn', PASSED: 'ok', 'PASSED W/F': 'warn', BLOCKED: 'warn', 'NO-GO': 'bad', FAILED: 'bad',
 };
 
 function counts(run: TestRun | undefined): string {

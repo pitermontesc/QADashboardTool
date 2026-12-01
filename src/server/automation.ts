@@ -58,8 +58,8 @@ export function jiraInstruction(jira: JiraLaunch, lang: Lang): string {
 }
 
 export const VERDICTS_BY_KIND: Record<AutomationKind, Verdict[]> = {
-  smoke: ['GO', 'NO-GO', 'BLOCKED'],
-  regression: ['GO', 'NO-GO', 'BLOCKED'],
+  smoke: ['GO', 'GO W/C', 'NO-GO', 'BLOCKED'],
+  regression: ['GO', 'GO W/C', 'NO-GO', 'BLOCKED'],
   orchestrator: ['PASSED', 'PASSED W/F', 'FAILED', 'BLOCKED'],
 };
 const DETAILS_SHAPE =
@@ -79,7 +79,7 @@ export function reportInstruction(kind: AutomationKind, port: number, id: string
     return (
       ` -- You are running unattended in the background: nobody will answer questions, so decide with the skill's own criteria and keep going, and note any decision you made in details.notes.` +
       ` When you finish, report the result to the QA Dashboard with a JSON POST (header Content-Type: application/json) to ${url}` +
-      ` with the fields verdict (${verdicts.slice(0, -1).join(', ')} or BLOCKED; use BLOCKED if it could not be tested, for example no browser or no access), passed, failed, blocked, bugs and minutes (numbers), summary (short summary), link (URL of the report, test run, epic or comment, if any)` +
+      ` with the fields verdict (${verdicts.slice(0, -1).join(', ')} or BLOCKED; use BLOCKED if it could not be tested, for example no browser or no access${verdicts.includes('GO W/C') ? '; GO W/C is GO WITH CAVEATS: nothing failed, but warnings or skipped areas need a look before the release, so never send it as GO' : ''}), passed, failed, blocked, bugs and minutes (numbers), summary (short summary), link (URL of the report, test run, epic or comment, if any)` +
       ` and details, the full QA report: ${DETAILS_SHAPE}` +
       ` with one module per tested area and every executed step; status is passed, failed, blocked or skipped.` +
       ` If a bug you find is already in Jira (for example, it was found before on another site), put its existing key and link in the bug instead of reporting it as new: the dashboard counts a bug with the same key once.` +
@@ -90,7 +90,7 @@ export function reportInstruction(kind: AutomationKind, port: number, id: string
   return (
     ` -- Corres sin supervision en segundo plano: nadie respondera preguntas, asi que decide con el criterio del skill y continua, y anota en details.notes las decisiones que tomaste.` +
     ` Al terminar, reporta el resultado al QA Dashboard con un POST JSON (cabecera Content-Type: application/json) a ${url}` +
-    ` con los campos verdict (${verdicts.slice(0, -1).join(', ')} o BLOCKED; usa BLOCKED si no se pudo probar, por ejemplo sin navegador o sin acceso), passed, failed, blocked, bugs y minutes (numeros), summary (resumen corto), link (URL del reporte, test run, epic o comentario, si hay)` +
+    ` con los campos verdict (${verdicts.slice(0, -1).join(', ')} o BLOCKED; usa BLOCKED si no se pudo probar, por ejemplo sin navegador o sin acceso${verdicts.includes('GO W/C') ? '; GO W/C es GO WITH CAVEATS: nada fallo, pero hay avisos o areas saltadas que revisar antes del release, asi que nunca lo mandes como GO' : ''}), passed, failed, blocked, bugs y minutes (numeros), summary (resumen corto), link (URL del reporte, test run, epic o comentario, si hay)` +
     ` y details, el reporte QA completo: ${DETAILS_SHAPE}` +
     ` con un modulo por area probada y cada paso ejecutado; status es passed, failed, blocked o skipped.` +
     ` Si un bug que encuentras ya existe en Jira (por ejemplo, se encontro antes en otro sitio), pon su key y su link en el bug en vez de reportarlo como nuevo: el dashboard cuenta una sola vez los bugs con la misma key.` +
@@ -101,6 +101,7 @@ export function reportInstruction(kind: AutomationKind, port: number, id: string
 
 const RESULT_BY_VERDICT: Record<Verdict, Result> = {
   GO: 'passed',
+  'GO W/C': 'passed',
   'NO-GO': 'failed',
   PASSED: 'passed',
   'PASSED W/F': 'passed',
