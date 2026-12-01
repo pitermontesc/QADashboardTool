@@ -159,6 +159,34 @@ export interface ReportBugEdit extends ReportBug {
   from: number | null;
 }
 
+/**
+ * A Jira change prepared by Claude and made by the app with the QA's Jira token when they publish.
+ * `key` is a ticket key or `$name`, the issue a previous `create` step made.
+ */
+export type JiraStep = (
+  | { op: 'transition'; key: string; to: string }
+  | { op: 'assign'; key: string; accountId: string; name: string }
+  | {
+      op: 'create';
+      ref: string;
+      project: string;
+      issueType: string;
+      summary: string;
+      description: string;
+      assignee: string;
+      fields: Record<string, string | number>;
+      /** Ticket (or `$name`) the new issue is linked to, with `linkType`; empty for none. */
+      relatesTo: string;
+      linkType: string;
+    }
+) & {
+  done: boolean;
+  /** The status it ended in (transition), or the key of the new issue (create). */
+  result: string;
+  /** Why it failed the last time; empty if it did not. */
+  error: string;
+};
+
 /** QA comment for Jira that Claude prepares; the app posts it in one click if Claude could not. */
 export interface JiraComment {
   /** Ticket the comment belongs to (e.g. AVM-6926). */
@@ -170,6 +198,10 @@ export interface JiraComment {
   url: string;
   /** Dismissed from the app (for example, because another comment was already posted by hand): it is not posted. */
   dismissed: boolean;
+  /** Jira changes Claude prepared to follow the comment, in order; the app makes them when the QA publishes. */
+  steps: JiraStep[];
+  /** Steps in the report that could not be read or point outside this ticket: they are not made. */
+  skippedSteps: string[];
 }
 
 /** Detailed QA report Claude sends when it finishes: modules, steps and bugs. */

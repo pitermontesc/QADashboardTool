@@ -7,7 +7,7 @@ import { automationTitle, runText, titleSubject } from './automation.js';
 import { AppLog, appLog } from './log.js';
 import { parseJiraBoardUrl } from '../shared/jiraBoard.js';
 import {
-  LANGUAGES, type AppState, type Automation, type Backup, type BackupInfo, type JiraConnection, type JiraState, type JiraTicket, type Lang,
+  LANGUAGES, type AppState, type Automation, type Backup, type BackupInfo, type JiraConnection, type JiraState, type JiraStep, type JiraTicket, type Lang,
   type QueueBatchDone, type QueueItem, type QueueState, type ReportBug, type ReportBugEdit, type ReportTranslation, type Settings, type TestRun, type TestRunInput,
 } from '../shared/types.js';
 
@@ -128,7 +128,13 @@ export class Store {
         ...a,
         title: a.title ?? '',
         details: a.details
-          ? { ...a.details, jiraComment: a.details.jiraComment ? { ...a.details.jiraComment, dismissed: a.details.jiraComment.dismissed ?? false } : null }
+          ? {
+              ...a.details,
+              // Before v1.24.0 a comment had no steps after it.
+              jiraComment: a.details.jiraComment
+                ? { ...a.details.jiraComment, dismissed: a.details.jiraComment.dismissed ?? false, steps: a.details.jiraComment.steps ?? [], skippedSteps: a.details.jiraComment.skippedSteps ?? [] }
+                : null,
+            }
           : null,
         pid: a.pid ?? null,
         logFile: a.logFile ?? '',
@@ -488,6 +494,18 @@ export class Store {
     const comment = automation?.details?.jiraComment;
     if (!automation || !comment) return null;
     automation.details = { ...automation.details!, jiraComment: { ...comment, dismissed } };
+    this.persist();
+    return automation;
+  }
+
+  /** Records how a Jira step after the comment went (done, its result, or why it failed). */
+  saveJiraStep(id: string, index: number, patch: Partial<Pick<JiraStep, 'done' | 'result' | 'error'>>): Automation | null {
+    const automation = this.getAutomation(id);
+    const comment = automation?.details?.jiraComment;
+    const step = comment?.steps[index];
+    if (!automation || !comment || !step) return null;
+    const steps = comment.steps.map((s, i) => (i === index ? { ...s, ...patch } : s));
+    automation.details = { ...automation.details!, jiraComment: { ...comment, steps } };
     this.persist();
     return automation;
   }

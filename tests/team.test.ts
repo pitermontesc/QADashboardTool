@@ -23,7 +23,7 @@ const report = (id: string, extra: Partial<Automation> = {}): Automation => ({
   dryRun: false, fullCoverage: false, site: 'qa', ticketType: 'Story', queued: { batch: 'b', retries: 0 },
   details: {
     build: '', modules: [], notes: '', bugs: [{ title: 'Bug', severity: 'Major', key: 'AVM-9', link: 'https://example.atlassian.net/browse/AVM-9', module: '' }],
-    jiraComment: { key: 'AVM-1', body: 'draft', posted: false, url: '', dismissed: false },
+    jiraComment: { key: 'AVM-1', body: 'draft', posted: false, url: '', dismissed: false, steps: [], skippedSteps: [] },
   },
   ...extra,
 });

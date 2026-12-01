@@ -1,7 +1,61 @@
 import { isRegressionType, isSmokeType } from '../shared/orchestrator.js';
 import { toYmd } from '../shared/dates.js';
-import type { Automation, AutomationKind, Lang, Result, Settings, TestRunInput, Verdict } from '../shared/types.js';
+import type { Automation, AutomationKind, Lang, QaPerson, Result, Settings, TestRunInput, Verdict } from '../shared/types.js';
 import type { AutomationResult } from './schemas.js';
+
+/** What the dashboard did in Jira before launching an orchestrator run, for its prompt. */
+export interface JiraLaunch {
+  key: string;
+  /** The ticket is now assigned to this person (the QA running it); null if the dashboard could not assign it. */
+  tester: QaPerson | null;
+  /** Who had it before; null if nobody. */
+  previous: QaPerson | null;
+  /** Why it could not be assigned. */
+  error: string;
+}
+
+/** No single quotes: the prompt text must survive any quoting. */
+const plain = (text: string): string => text.replace(/'/g, '');
+const who = (p: QaPerson | null, nobody: string): string => (p ? `${plain(p.name)} (${p.accountId})` : nobody);
+
+/**
+ * Orchestrator: Jira writes are prepared, never made. In an unattended run the Jira tool's writes wait
+ * for an approval nobody can give (the organization requires it), so Claude puts them in the report
+ * and the QA publishes them from the dashboard, with their own Jira token, in one click.
+ */
+export function jiraInstruction(jira: JiraLaunch, lang: Lang): string {
+  const { key, tester, previous } = jira;
+  if (lang === 'en') {
+    const assigned = !tester
+      ? `The dashboard could not assign ${key} to the tester (${plain(jira.error)}): make {op: assign, key: ${key}, accountId: <tester>} the first step.`
+      : previous?.accountId === tester.accountId
+        ? `${key} was already assigned to the tester, ${who(tester, '')}, before this run: skip the assignment and find the previous holder in its changelog as the skill says.`
+        : `The dashboard assigned ${key} to the tester, ${who(tester, '')}, before launching you: skip the assignment. Before, it was assigned to ${who(previous, 'nobody')}: that is the previous holder to give it back to.`;
+    return (
+      ` -- JIRA WRITES: in this unattended run the Jira tools that change something (assign, comment, transition, create, edit, link) need an approval nobody can give, so do not call them.` +
+      ` Prepare them instead: the tester publishes them from the QA Dashboard with one click, with their Jira token. ${assigned}` +
+      ` Put the QA comment in details.jiraComment (posted false) and, in details.jiraComment.steps, every Jira change the skill makes after the comment, in the skill order:` +
+      ` {op: transition, key, to} (transition id or name, or the target status), {op: assign, key, accountId, name},` +
+      ` and for each issue to create (for example the TC board items) {op: create, ref: $tc1, project, issueType, summary, description (Markdown), assignee (accountId), fields ({customfield_N: value}, e.g. the active sprint id as a number), relatesTo (the key to link it to), linkType (Relates)}.` +
+      ` In later steps use the ref ($tc1) as the key of the issue it creates. The dashboard sets the description again after creating it and makes the link.` +
+      ` Only ${key}, its project and the issues made by earlier steps are allowed. Read Jira as usual; testomat.io and the browser you do yourself, as the skill says.`
+    );
+  }
+  const assigned = !tester
+    ? `El dashboard no pudo asignar ${key} al tester (${plain(jira.error)}): pon {op: assign, key: ${key}, accountId: <tester>} como primer paso.`
+    : previous?.accountId === tester.accountId
+      ? `${key} ya estaba asignado al tester, ${who(tester, '')}, antes de esta corrida: salta la asignacion y busca al responsable anterior en su changelog como dice el skill.`
+      : `El dashboard asigno ${key} al tester, ${who(tester, '')}, antes de lanzarte: salta la asignacion. Antes lo tenia ${who(previous, 'nadie')}: es el responsable anterior al que se devuelve.`;
+  return (
+    ` -- ESCRITURAS EN JIRA: en esta corrida sin supervision las herramientas de Jira que cambian algo (asignar, comentar, transicionar, crear, editar, enlazar) piden una aprobacion que nadie puede dar, asi que no las llames.` +
+    ` Preparalas: el tester las publica desde el QA Dashboard con un clic, con su token de Jira. ${assigned}` +
+    ` Pon el comentario de QA en details.jiraComment (posted false) y, en details.jiraComment.steps, cada cambio de Jira que el skill hace despues del comentario, en el orden del skill:` +
+    ` {op: transition, key, to} (id o nombre de la transicion, o el estado destino), {op: assign, key, accountId, name},` +
+    ` y por cada issue a crear (por ejemplo los items [TC] del board) {op: create, ref: $tc1, project, issueType, summary, description (Markdown), assignee (accountId), fields ({customfield_N: valor}, p. ej. el id del sprint activo como numero), relatesTo (la key a la que se enlaza), linkType (Relates)}.` +
+    ` En los pasos siguientes usa el ref ($tc1) como key del issue que crea. El dashboard vuelve a poner la descripcion despues de crearlo y hace el enlace.` +
+    ` Solo se permiten ${key}, su proyecto y los issues creados por pasos anteriores. Lee Jira como siempre; testomat.io y el navegador los haces tu, como dice el skill.`
+  );
+}
 
 export const VERDICTS_BY_KIND: Record<AutomationKind, Verdict[]> = {
   smoke: ['GO', 'NO-GO', 'BLOCKED'],
@@ -9,7 +63,7 @@ export const VERDICTS_BY_KIND: Record<AutomationKind, Verdict[]> = {
   orchestrator: ['PASSED', 'PASSED W/F', 'FAILED', 'BLOCKED'],
 };
 const DETAILS_SHAPE =
-  '{build, notes, modules: [{name, status, minutes, notes, steps: [{name, status, notes}]}], bugs: [{title, severity, key, link, module}], jiraComment: {key, body, posted}}';
+  '{build, notes, modules: [{name, status, minutes, notes, steps: [{name, status, notes}]}], bugs: [{title, severity, key, link, module}], jiraComment: {key, body, posted, steps}}';
 
 /**
  * Instruction appended to Claude's prompt so that, when it finishes, it reports the

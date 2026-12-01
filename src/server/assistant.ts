@@ -68,7 +68,13 @@ export function assistantContext(state: AppState, now = Date.now()) {
           problems: m.steps.filter((s) => s.status !== 'passed').map((s) => ({ step: s.name, status: s.status, notes: cut(s.notes, 200) })),
         })),
         bugs: (details?.bugs ?? []).map((b) => ({ key: b.key, title: b.title, severity: b.severity, module: b.module })),
-        jiraComment: comment ? { ticket: comment.key, state: comment.posted ? 'posted' : comment.dismissed ? 'dismissed' : 'pending' } : null,
+        jiraComment: comment
+          ? {
+              ticket: comment.key,
+              state: comment.dismissed ? 'dismissed' : !comment.posted || comment.steps.some((s) => !s.done) ? 'pending' : 'posted',
+              pendingSteps: comment.steps.filter((s) => !s.done).length,
+            }
+          : null,
       };
     }),
   };
@@ -79,7 +85,7 @@ const ACTIONS_DOC = `Actions (in "actions"; the app shows them and the user conf
 - {"type":"run_regression","run":"<test run ID or link, or empty>"}: launch the regression (runs on regressionSite).
 - {"type":"run_orchestrator","key":"AVM-123"}: validate a ticket with the QA orchestrator (only tickets with canRunOrchestrator true).
 - {"type":"create_run","run":{"date":"YYYY-MM-DD","typeId":"<id from testTypes>","title":"…","ticket":"","env":"…","result":"passed"|"failed"|"blocked"|"progress","passed":n|null,"failed":n|null,"blocked":n|null,"bugs":n|null,"minutes":n|null,"notes":"…"}}: create a test run record.
-- {"type":"post_jira_comment","automationId":"…"}: post to Jira the pending comment of a Claude run (jiraComment.state "pending").
+- {"type":"post_jira_comment","automationId":"…"}: publish on Jira what a Claude run left ready (jiraComment.state "pending"): its QA comment, then its pendingSteps (transitions, assignments, TC board items).
 - {"type":"open_report","automationId":"…"}: open the QA report of a Claude run.`;
 
 /** The assistant's instructions; the reply language follows the app language. */
@@ -162,7 +168,7 @@ function isDoable(action: AssistantAction, state: AppState): boolean {
       return state.settings.types.some((t) => t.id === action.run.typeId);
     case 'post_jira_comment': {
       const comment = automation?.details?.jiraComment;
-      return comment !== undefined && comment !== null && !comment.posted && !comment.dismissed;
+      return comment !== undefined && comment !== null && !comment.dismissed && (!comment.posted || comment.steps.some((s) => !s.done));
     }
     case 'open_report':
       return automation !== undefined;

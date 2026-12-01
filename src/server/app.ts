@@ -4,9 +4,9 @@ import express, { type ErrorRequestHandler, type Express, type RequestHandler } 
 import { ZodError, z } from 'zod';
 import { HttpError } from './errors.js';
 import { translateError } from './i18n.js';
-import type { Automation, AutomationDetails, AutomationKind, Lang, QueueItem, ReleaseInfo, TeamMember, TeamState, TeamView, UpdateState } from '../shared/types.js';
+import type { Automation, AutomationDetails, AutomationKind, JiraStep, Lang, QueueItem, ReleaseInfo, TeamMember, TeamState, TeamView, UpdateState } from '../shared/types.js';
 import { SKILL_KINDS, checkSkill, launchBlocker, probeSetup, profileFacts, readyFacts, setupState, skillOf, type SetupFacts, type SetupProbe, type SkillRename } from './setup.js';
-import { fetchJiraMyself, fetchJiraTickets, postJiraComment, searchJiraUsers } from './jira.js';
+import { assignIssue, createIssue, fetchAssignee, fetchJiraMyself, fetchJiraTickets, linkIssues, postJiraComment, searchJiraUsers, setDescription, transitionIssue } from './jira.js';
 import { PROFILE_FILE, profileInputSchema, readQaProfile, writeQaProfile } from './profile.js';
 import { appVersion, compareVersions, fetchLatestRelease, type LatestRelease } from './updates.js';
 import { buildTeamFile, displayPath, prepareTeamFolder, readTeamFolder, removeTeamFile, syncedFolders, teamFileName, writeTeamFile } from './team.js';
@@ -19,7 +19,7 @@ import { ASSISTANT_SCHEMA, assistantContext, assistantPrompt, assistantSystem, p
 import { findSite, isTicketKey, readyStatuses, siteForStatus } from '../shared/orchestrator.js';
 import { isEnvironmentBlock, isSessionExpired, isUsageLimit, laneOf, queuePosition, ticketsToValidate } from '../shared/queue.js';
 import { claimFor, teamClaims } from '../shared/claims.js';
-import { VERDICTS_BY_KIND, automationTitle, reportInstruction, runForAutomation } from './automation.js';
+import { VERDICTS_BY_KIND, automationTitle, jiraInstruction, reportInstruction, runForAutomation, type JiraLaunch } from './automation.js';
 import {
   automationResultSchema, backupSchema, type AutomationResult, jiraConfigSchema, reportBugsEditSchema, reportTranslationSchema, runInputSchema, settingsSchema,
 } from './schemas.js';
@@ -729,6 +729,27 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   const specFor = (item: QueueItem): LaunchSpec =>
     item.kind === 'orchestrator' ? orchestratorSpec(item.target, item.fullCoverage) : item.kind === 'smoke' ? smokeSpec(item.site) : regressionSpec(item.target, item.dryRun);
 
+  /**
+   * Assigns an orchestrator's ticket to the QA running it, before Claude starts: their click is the
+   * approval, and in the unattended run the Jira tool's writes wait for one nobody can give. Never
+   * stops the run: if Jira cannot, Claude is told to prepare the assignment as a step.
+   */
+  const assignForRun = async (key: string): Promise<JiraLaunch> => {
+    const creds = store.getJiraCredentials();
+    if (!creds.site || !creds.email || !creds.token) return { key, tester: null, previous: null, error: 'Jira is not connected in the dashboard' };
+    try {
+      const tester = readQaProfile(profileFile).tester ?? (await fetchJiraMyself(creds, options.fetchImpl));
+      const previous = await fetchAssignee(creds, key, options.fetchImpl);
+      if (previous?.accountId !== tester.accountId) await assignIssue(creds, key, tester.accountId, options.fetchImpl);
+      log.info('jira.assign', { key, to: tester.name, from: previous?.name ?? 'nobody' });
+      return { key, tester, previous, error: '' };
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log.warn('jira.assign-failed', { key, error });
+      return { key, tester: null, previous: null, error };
+    }
+  };
+
   /** Launches Claude Code in the background and leaves the run "in progress" until it reports the result. */
   const launchAutomation = async ({ input, prompt }: LaunchSpec) => {
     prompt(''); // Validate before recording anything.
@@ -743,9 +764,10 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     const en = settings.language === 'en';
     launching.add(automation.id);
     try {
+      const jira = input.kind === 'orchestrator' && !input.dryRun ? await assignForRun(input.target) : null;
       const handle = await launch({
         id: automation.id,
-        prompt: prompt(reportInstruction(input.kind, port, automation.id, settings.language, reportKey)),
+        prompt: prompt(reportInstruction(input.kind, port, automation.id, settings.language, reportKey) + (jira ? jiraInstruction(jira, settings.language) : '')),
         onExit: ({ code, lastMessage }) => {
           running.delete(automation.id);
           // Claude reports with a POST before exiting; if it did not, the run must not stay "in progress" forever.
@@ -1082,23 +1104,76 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     res.json(await translateOne(id, target));
   });
 
-  /** Comments being posted: a second click while Jira is answering does not post another one. */
+  /** Runs being published: a second click while Jira is answering does not make anything twice. */
   const posting = new Set<string>();
 
-  /** Posts to Jira the QA comment Claude left ready (with the edited text, if sent). */
-  api.post('/automation/:id/jira-comment', async (req, res) => {
+  /** Makes one prepared Jira step; `refs` maps `$name` to the issues earlier steps created. */
+  const runJiraStep = async (id: string, index: number, step: JiraStep, refs: Map<string, string>): Promise<string> => {
+    const creds = store.getJiraCredentials();
+    const fetchImpl = options.fetchImpl;
+    const keyOf = (key: string): string => {
+      if (!key.startsWith('$')) return key;
+      const made = refs.get(key);
+      if (!made) throw new HttpError(409, `${key} was not created by an earlier step`);
+      return made;
+    };
+    if (step.op === 'transition') return transitionIssue(creds, keyOf(step.key), step.to, fetchImpl);
+    if (step.op === 'assign') {
+      await assignIssue(creds, keyOf(step.key), step.accountId, fetchImpl);
+      return step.name || step.accountId;
+    }
+    // A retry does not create it again: its key was saved as soon as Jira made it.
+    let key = step.result;
+    if (!key) {
+      key = await createIssue(creds, step, fetchImpl);
+      store.saveJiraStep(id, index, { result: key });
+    }
+    refs.set(step.ref, key);
+    if (step.description) await setDescription(creds, key, step.description, fetchImpl);
+    if (step.relatesTo) await linkIssues(creds, step.linkType, key, keyOf(step.relatesTo), fetchImpl);
+    return key;
+  };
+
+  /**
+   * Publishes what Claude left ready for Jira: the QA comment (with the edited text, if sent), then
+   * its steps in order (transitions, assignments, new issues). It stops at the first step that fails
+   * and records why; publishing again goes on from there, without repeating what was done.
+   */
+  api.post(['/automation/:id/jira-comment', '/automation/:id/jira-publish'], async (req, res) => {
     const id = String(req.params.id);
     const comment = store.getAutomation(id)?.details?.jiraComment;
     if (!comment) throw new HttpError(404, 'This run has no Jira comment');
-    if (comment.posted || posting.has(id)) throw new HttpError(409, 'That comment is already posted on Jira');
+    const pending = comment.steps.some((s) => !s.done);
+    if (posting.has(id) || (comment.posted && !pending)) throw new HttpError(409, 'That comment is already posted on Jira');
     if (comment.dismissed) throw new HttpError(409, 'That comment is dismissed; restore it to post it');
     const { body } = (req.body ?? {}) as { body?: unknown };
     const text = typeof body === 'string' && body.trim() ? body.trim().slice(0, 30000) : comment.body;
     posting.add(id);
     try {
-      const url = await postJiraComment(store.getJiraCredentials(), comment.key, text, options.fetchImpl);
-      log.info('jira.comment', { key: comment.key, run: id });
-      res.json(store.saveJiraCommentPosted(id, text, url));
+      if (!comment.posted) {
+        const url = await postJiraComment(store.getJiraCredentials(), comment.key, text, options.fetchImpl);
+        log.info('jira.comment', { key: comment.key, run: id });
+        store.saveJiraCommentPosted(id, text, url);
+      }
+      const refs = new Map<string, string>();
+      for (const [index, step] of comment.steps.entries()) {
+        if (step.done) {
+          if (step.op === 'create') refs.set(step.ref, step.result);
+          continue;
+        }
+        const current = store.getAutomation(id)!.details!.jiraComment!.steps[index]!;
+        try {
+          const result = await runJiraStep(id, index, current, refs);
+          store.saveJiraStep(id, index, { done: true, result, error: '' });
+          log.info('jira.step', { run: id, op: step.op, key: step.op === 'create' ? result : refs.get(step.key) ?? step.key });
+        } catch (err) {
+          const error = translateError(err instanceof Error ? err.message : String(err), lang());
+          store.saveJiraStep(id, index, { error });
+          log.warn('jira.step-failed', { run: id, step: index + 1, op: step.op, error });
+          break;
+        }
+      }
+      res.json(store.getAutomation(id));
     } finally {
       posting.delete(id);
     }

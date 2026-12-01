@@ -1,6 +1,6 @@
 import { parseJiraBoardUrl } from '../shared/jiraBoard.js';
 import { z } from 'zod';
-import { LANGUAGES, RESULTS, STEP_STATUSES, THEMES, VERDICTS } from '../shared/types.js';
+import { LANGUAGES, RESULTS, STEP_STATUSES, THEMES, VERDICTS, type JiraStep } from '../shared/types.js';
 import { defaultQaConfig } from '../shared/orchestrator.js';
 
 const count = z.number().int().min(0).nullable().default(null);
@@ -169,6 +169,68 @@ const stepStatus = z
   .trim()
   .transform(normalizeStepStatus)
   .pipe(z.enum(STEP_STATUSES, `The status must be one of: ${STEP_STATUSES.join(', ')}`));
+/** A ticket key, or `$name`: the issue an earlier `create` step made. */
+const stepKey = z.string().trim().regex(/^([A-Z][A-Z0-9]+-\d+|\$[A-Za-z0-9_-]{1,30})$/, 'a ticket key (AVM-123) or $name of an earlier create step');
+const stepState = { done: z.boolean().default(false), result: z.string().max(300).default(''), error: z.string().max(1000).default('') };
+const jiraStepSchema = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('transition'), key: stepKey, to: z.string().trim().min(1).max(100), ...stepState }),
+  z.object({ op: z.literal('assign'), key: stepKey, accountId: z.string().trim().min(1).max(128), name: z.string().trim().max(200).default(''), ...stepState }),
+  z.object({
+    op: z.literal('create'),
+    ref: z.string().trim().regex(/^\$[A-Za-z0-9_-]{1,30}$/, '$name, to refer to the new issue in later steps'),
+    project: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9]+$/),
+    issueType: z.string().trim().min(1).max(60),
+    summary: z.string().trim().min(1).max(255),
+    description: z.string().max(30000).default(''),
+    assignee: z.string().trim().max(128).default(''),
+    fields: z.record(z.string().regex(/^customfield_\d+$/, 'only custom fields (customfield_…)'), z.union([z.string().max(500), z.number()])).default({}),
+    relatesTo: z.union([stepKey, z.literal('')]).default(''),
+    linkType: z.string().trim().min(1).max(60).default('Relates'),
+    ...stepState,
+  }),
+]);
+
+/**
+ * The Jira changes Claude prepared, kept only if they stay on the comment's ticket, its project and
+ * the issues made by earlier steps: the QA publishes them with one click, so nothing else may ride along.
+ * One that cannot be read or goes elsewhere is listed in `skippedSteps`, never made.
+ */
+export function readJiraSteps(raw: unknown[], ticket: string, skipped: string[] = []): { steps: JiraStep[]; skippedSteps: string[] } {
+  const project = ticket.replace(/-\d+$/, '');
+  const steps: JiraStep[] = [];
+  const skippedSteps = [...skipped];
+  const refs = new Set<string>();
+  raw.forEach((item, i) => {
+    const parsed = jiraStepSchema.safeParse(item);
+    const label = `#${i + 1}`;
+    if (!parsed.success) {
+      skippedSteps.push(`${label}: ${parsed.error.issues.map((e) => `${e.path.join('.') || 'step'} ${e.message}`).join('; ')}`.slice(0, 500));
+      return;
+    }
+    const step = parsed.data;
+    const known = (key: string): boolean => key === ticket || refs.has(key);
+    const problem =
+      step.op === 'create'
+        ? refs.has(step.ref)
+          ? `${step.ref} is already used by an earlier step`
+          : step.project !== project
+            ? `creates in project ${step.project}, not ${project}`
+            : step.relatesTo && !known(step.relatesTo)
+              ? `links to ${step.relatesTo}, which is not ${ticket} or an issue made by an earlier step`
+              : ''
+        : known(step.key)
+          ? ''
+          : `changes ${step.key}, which is not ${ticket} or an issue made by an earlier step`;
+    if (problem) {
+      skippedSteps.push(`${label} (${step.op}): ${problem}`.slice(0, 500));
+      return;
+    }
+    if (step.op === 'create') refs.add(step.ref);
+    steps.push(step);
+  });
+  return { steps, skippedSteps };
+}
+
 /** Detailed QA report: one module per tested area with its steps, and the bugs found. */
 export const automationDetailsSchema = z.object({
   build: clipped(200),
@@ -193,7 +255,7 @@ export const automationDetailsSchema = z.object({
     200,
   ),
   notes: clipped(5000),
-  /** QA comment for Jira; if Claude could not post it, the app posts it with one click. */
+  /** QA comment for Jira and the changes that follow it; the app makes them with one click. */
   jiraComment: z
     .object({
       key: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9]+-\d+$/, 'The Jira ticket key is not valid (e.g. AVM-123)'),
@@ -201,7 +263,10 @@ export const automationDetailsSchema = z.object({
       posted: z.boolean().default(false),
       url: httpUrlOrEmpty.default(''),
       dismissed: z.boolean().default(false),
+      steps: z.array(z.unknown()).max(80).default([]),
+      skippedSteps: z.array(z.string().max(500)).max(80).default([]),
     })
+    .transform(({ steps, skippedSteps, ...comment }) => ({ ...comment, ...readJiraSteps(steps, comment.key, skippedSteps) }))
     .nullable()
     .default(null),
 });

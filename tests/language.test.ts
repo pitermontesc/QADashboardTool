@@ -102,7 +102,7 @@ describe('Data language and Jira comment', () => {
     expect(status).toBe(200);
     expect(comments).toEqual([{ key: 'AVM-101', body: '*QA Verdict: PASSED*\n\n* reviewed' }]);
     expect(body.details.jiraComment).toEqual({
-      key: 'AVM-101', body: edited, posted: true, url: 'https://example.atlassian.net/browse/AVM-101?focusedCommentId=10042', dismissed: false,
+      key: 'AVM-101', body: edited, posted: true, url: 'https://example.atlassian.net/browse/AVM-101?focusedCommentId=10042', dismissed: false, steps: [], skippedSteps: [],
     });
     expect((await srv.call('POST', `/api/automation/${orch.id}/jira-comment`, {})).status).toBe(409);
 

@@ -307,7 +307,7 @@ export function seedDemoData(dataDir: string, lang: Lang = 'es', now = Date.now(
   const seeded = [
     seededAutomation(lang, 'orchestrator', 'AVM-7057', 'QA', 'PASSED W/F', ORCHESTRATOR_WF, now - 75 * 60_000, 32, {
       subject: DEMO_TICKET_DEFS[0]!.summary, link: `${DEMO_SITE}/browse/AVM-7057`, typeId: 't2',
-      jiraComment: { key: 'AVM-7057', body: JIRA_COMMENT, posted: false, url: '', dismissed: false },
+      jiraComment: demoJiraComment('AVM-7057'),
     }),
     seededAutomation(lang, 'smoke', 'STG', 'STG', 'GO', SMOKE_GO, at(2, 8), 6, { typeId: 't0' }),
     seededAutomation(lang, 'regression', '#b333fb92', 'STG', 'NO-GO', REGRESSION_NOGO, at(5, 10), 74, {
@@ -387,6 +387,30 @@ const DEMO_PEOPLE = [
   { displayName: 'Marta Gómez', accountId: '712020:0d3m0-marta-g0mez' },
 ];
 
+/**
+ * The demo's QA comment and the steps after it, as the orchestrator prepares them: the ticket to the
+ * status of its verdict and back to the developer who had it, and one TC board item linked to it.
+ */
+function demoJiraComment(key: string): AutomationDetails['jiraComment'] {
+  const state = { done: false, result: '', error: '' };
+  return {
+    key, body: JIRA_COMMENT, posted: false, url: '', dismissed: false, skippedSteps: [],
+    steps: [
+      { op: 'transition', key, to: 'Passed QA', ...state },
+      { op: 'assign', key, accountId: '712020:0d3m0-dev-c4rl0s', name: 'Carlos Vega', ...state },
+      {
+        op: 'create', ref: '$tc1', project: key.replace(/-\d+$/, ''), issueType: 'Tests', summary: `[TC] ${key} Edit a multi-shop customer with accounting disabled`,
+        description: `testomat.io TC: https://app.testomat.io/projects/avm/test/d3m0tc01\n\nSource ticket: ${key}`,
+        assignee: DEMO_PEOPLE[0]!.accountId, fields: {}, relatesTo: key, linkType: 'Relates', ...state,
+      },
+      { op: 'transition', key: '$tc1', to: 'On QA', ...state },
+    ],
+  };
+}
+
+/** Issues the simulated Jira created, numbered from here. */
+let demoIssueNumber = 7300;
+
 /** Simulated Jira: returns the demo tickets and people, and accepts comments without posting them anywhere. */
 export const demoFetch: typeof fetch = async (input, init) => {
   const url = new URL(String(input));
@@ -397,6 +421,21 @@ export const demoFetch: typeof fetch = async (input, init) => {
   }
   if (init?.method === 'POST' && /\/rest\/api\/2\/issue\/[^/]+\/comment$/.test(url.pathname)) {
     return Response.json({ id: String(Math.floor(Math.random() * 90000) + 10000) }, { status: 201 });
+  }
+  // Writes the QA publishes from a report: accepted, nothing is changed anywhere.
+  const method = init?.method ?? 'GET';
+  if (method === 'POST' && url.pathname === '/rest/api/2/issue') return Response.json({ key: `AVM-${++demoIssueNumber}` }, { status: 201 });
+  if (method === 'POST' && url.pathname === '/rest/api/2/issueLink') return new Response(null, { status: 201 });
+  if (method === 'PUT' && /^\/rest\/api\/2\/issue\/[^/]+(\/assignee)?$/.test(url.pathname)) return new Response(null, { status: 204 });
+  if (/^\/rest\/api\/2\/issue\/[^/]+\/transitions$/.test(url.pathname)) {
+    if (method === 'POST') return new Response(null, { status: 204 });
+    const to = ['In Progress', 'On QA', 'Passed QA', 'Blocked'];
+    return Response.json({ transitions: to.map((name, i) => ({ id: String(21 + i * 20), name, to: { name } })) });
+  }
+  if (method === 'GET' && /^\/rest\/api\/2\/issue\/[^/]+$/.test(url.pathname)) {
+    const key = decodeURIComponent(url.pathname.split('/').pop()!);
+    const ticket = demoTickets(Date.now()).find((t) => t.key === key);
+    return Response.json({ key, fields: { status: { name: ticket?.status ?? 'In Progress' }, assignee: { accountId: '712020:0d3m0-dev-c4rl0s', displayName: 'Carlos Vega' } } });
   }
   const issues = demoTickets(Date.now()).map((t) => ({
     key: t.key,
@@ -474,7 +513,7 @@ function simulatedResult(kind: AutomationKind, target: string, lang: Lang, minut
   )) };
   return {
     verdict: 'PASSED W/F', ...counts(def), minutes, summary: def.summary[lang], link: `${DEMO_SITE}/browse/${target}`,
-    details: details(def, lang, { key: target, body: JIRA_COMMENT, posted: false, url: '', dismissed: false }),
+    details: details(def, lang, demoJiraComment(target)),
   };
 }
 

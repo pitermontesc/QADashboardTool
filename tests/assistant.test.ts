@@ -107,7 +107,7 @@ describe("The demo's simulated assistant", () => {
     runs: [{ date: '2026-11-18', type: 'Funcional', title: 'PDF without address', ticket: 'AVM-7068', env: 'QA', result: 'failed' as const, passed: 3, failed: 1, blocked: 0, bugs: 1, minutes: 25, notes: '' }],
     claudeRuns: [{
       automationId: 'a1', kind: 'orchestrator' as const, target: 'AVM-7057', env: 'QA', status: 'finished', verdict: 'PASSED W/F' as const,
-      startedAt: '', finishedAt: '', summary: 'Passes with one blocker', modules: [], bugs: [], jiraComment: { ticket: 'AVM-7057', state: 'pending' },
+      startedAt: '', finishedAt: '', summary: 'Passes with one blocker', modules: [], bugs: [], jiraComment: { ticket: 'AVM-7057', state: 'pending', pendingSteps: 0 },
     }],
   };
   const reply = (text: string) => demoAssistant({ system: '', prompt: '', schema: {}, context, messages: [{ role: 'user', text }], lang: 'es' }) as Promise<{ reply: string; actions: unknown[] }>;

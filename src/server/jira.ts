@@ -205,3 +205,108 @@ export async function searchJiraUsers(creds: JiraCredentials, query: string, fet
     .filter((u) => u.accountId && u.accountType === 'atlassian' && u.active !== false)
     .map((u) => ({ name: u.displayName?.trim() || u.accountId!, accountId: u.accountId! }));
 }
+
+// ── Writes the QA publishes from a run's report (the orchestrator prepares them) ─────────────────
+
+/** One Jira write with the saved connection; Jira's own message on failure. 204 answers `{}`. */
+async function write<T>(creds: JiraCredentials, fetchImpl: typeof fetch, method: 'GET' | 'POST' | 'PUT', pathname: string, body?: unknown): Promise<T> {
+  const { site, auth } = connection(creds);
+  let response: Response;
+  try {
+    response = await fetchImpl(`${site}${pathname}`, {
+      method,
+      headers: { Authorization: auth, Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    throw new HttpError(502, 'Could not connect to Jira (check the site and your connection)');
+  }
+  if (response.status === 401) throw new HttpError(502, 'Jira rejected the credentials (check the email and API token)');
+  const text = await response.text().catch(() => '');
+  let data: { errorMessages?: string[]; errors?: Record<string, string> } = {};
+  try {
+    data = text ? (JSON.parse(text) as typeof data) : {};
+  } catch {
+    // Not JSON: only the status says something.
+  }
+  if (!response.ok) {
+    const detail = [...(data.errorMessages ?? []), ...Object.entries(data.errors ?? {}).map(([field, why]) => `${field}: ${why}`)].join('; ');
+    if (response.status === 403) throw new HttpError(502, `Jira does not let you do that${detail ? `: ${detail}` : ''}`);
+    if (response.status === 404) throw new HttpError(502, `Jira did not find it (or you have no access)${detail ? `: ${detail}` : ''}`);
+    throw new HttpError(502, `Jira responded ${response.status}${detail ? `: ${detail}` : ''}`);
+  }
+  return data as T;
+}
+
+const issuePath = (key: string): string => `/rest/api/2/issue/${encodeURIComponent(key)}`;
+
+/** Who the ticket is assigned to now; null if nobody. */
+export async function fetchAssignee(creds: JiraCredentials, key: string, fetchImpl: typeof fetch = fetch): Promise<QaPerson | null> {
+  const issue = await write<{ fields?: { assignee?: { accountId?: string; displayName?: string } | null } }>(creds, fetchImpl, 'GET', `${issuePath(key)}?fields=assignee`);
+  const a = issue.fields?.assignee;
+  return a?.accountId ? { accountId: a.accountId, name: a.displayName?.trim() || a.accountId } : null;
+}
+
+export async function assignIssue(creds: JiraCredentials, key: string, accountId: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await write(creds, fetchImpl, 'PUT', `${issuePath(key)}/assignee`, { accountId });
+}
+
+/**
+ * Moves the ticket with the transition whose id or name, or whose target status, is `to`. If the
+ * ticket is already in that status, nothing is done (a retry after a timeout that went through).
+ * Returns the status it ends in.
+ */
+export async function transitionIssue(creds: JiraCredentials, key: string, to: string, fetchImpl: typeof fetch = fetch): Promise<string> {
+  const same = (a: string | undefined, b: string): boolean => (a ?? '').trim().toLowerCase() === b.trim().toLowerCase();
+  const issue = await write<{ fields?: { status?: { name?: string } } }>(creds, fetchImpl, 'GET', `${issuePath(key)}?fields=status`);
+  const current = issue.fields?.status?.name ?? '';
+  if (same(current, to)) return current;
+  const { transitions = [] } = await write<{ transitions?: Array<{ id?: string; name?: string; to?: { name?: string } }> }>(
+    creds, fetchImpl, 'GET', `${issuePath(key)}/transitions`,
+  );
+  const match = transitions.find((t) => t.id === to.trim()) ?? transitions.find((t) => same(t.name, to) || same(t.to?.name, to));
+  if (!match?.id) {
+    const offered = transitions.map((t) => `${t.name ?? t.id}${t.to?.name ? ` → ${t.to.name}` : ''}`).join(', ');
+    // If the id was a transition that already happened, the status says so.
+    throw new HttpError(409, `Jira does not offer "${to}" on ${key} now (it is in ${current || 'an unknown status'})${offered ? `; it offers: ${offered}` : ''}`);
+  }
+  await write(creds, fetchImpl, 'POST', `${issuePath(key)}/transitions`, { transition: { id: match.id } });
+  return match.to?.name ?? match.name ?? to;
+}
+
+export interface NewIssue {
+  project: string;
+  issueType: string;
+  summary: string;
+  description: string;
+  assignee: string;
+  /** Extra fields by id (customfield_…), e.g. the sprint. */
+  fields: Record<string, string | number>;
+}
+
+/** Creates an issue and returns its key. */
+export async function createIssue(creds: JiraCredentials, issue: NewIssue, fetchImpl: typeof fetch = fetch): Promise<string> {
+  const created = await write<{ key?: string }>(creds, fetchImpl, 'POST', '/rest/api/2/issue', {
+    fields: {
+      project: { key: issue.project },
+      issuetype: { name: issue.issueType },
+      summary: issue.summary,
+      ...(issue.description ? { description: markdownToJira(issue.description) } : {}),
+      ...(issue.assignee ? { assignee: { accountId: issue.assignee } } : {}),
+      ...issue.fields,
+    },
+  });
+  if (!created.key) throw new HttpError(502, 'Jira did not return the key of the new issue');
+  return created.key;
+}
+
+/** Sets the description again: on some boards an automation overwrites it when the issue is created. */
+export async function setDescription(creds: JiraCredentials, key: string, markdown: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await write(creds, fetchImpl, 'PUT', issuePath(key), { fields: { description: markdownToJira(markdown) } });
+}
+
+/** Links two issues ("Relates": `from` relates to `to`). */
+export async function linkIssues(creds: JiraCredentials, type: string, from: string, to: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await write(creds, fetchImpl, 'POST', '/rest/api/2/issueLink', { type: { name: type }, inwardIssue: { key: from }, outwardIssue: { key: to } });
+}

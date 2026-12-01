@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { api } from '../api';
-import type { ActivityItem, Automation, JiraComment, ReportBug, ReportBugEdit, ReportModule, StepStatus, TestRun } from '../../shared/types';
+import type { ActivityItem, Automation, JiraComment, JiraStep, ReportBug, ReportBugEdit, ReportModule, StepStatus, TestRun } from '../../shared/types';
 import { KIND_LABEL, VERDICT_TONE, elapsedMin, reportIn } from './Automations';
 import { Icon } from './icons';
 import { useModalDialog } from './ui';
@@ -53,6 +53,18 @@ const TEXT = {
     translateFailed: 'No se pudo traducir el reporte; se muestra el original.', retry: 'Reintentar',
     jira: (key: string) => `Comentario de QA para ${key}`,
     jiraPending: 'Claude no pudo publicarlo en Jira. Revísalo (puedes editarlo) y publícalo con tu cuenta de Jira.',
+    jiraPendingSteps: 'Claude lo dejó listo con los cambios que siguen. Revisa el comentario (puedes editarlo) y los pasos, y publícalo todo con tu cuenta de Jira.',
+    stepsTitle: 'Después del comentario',
+    stepTransition: (key: string, to: string) => `Pasar ${key} a ${to}`,
+    stepAssign: (key: string, name: string) => `Asignar ${key} a ${name}`,
+    stepCreate: (type: string, summary: string, to: string) => `Crear ${type} «${summary}»${to ? `, enlazado a ${to}` : ''}`,
+    stepDone: 'hecho', stepFailed: 'falló', stepPending: 'pendiente', itemOfStep: (n: number) => `el ítem del paso ${n}`,
+    skippedSteps: 'No se harán (Claude los preparó fuera de este ticket o no se pudieron leer):',
+    publishAll: (n: number) => `Publicar en Jira (comentario + ${n} ${n === 1 ? 'paso' : 'pasos'})`,
+    confirmAll: '¿Publicar todo en Jira?',
+    publishRest: (n: number) => `Publicar ${n === 1 ? 'el paso pendiente' : `los ${n} pasos pendientes`}`,
+    confirmRest: '¿Publicar los pasos?',
+    stepsLeft: 'El comentario está publicado; faltan pasos. Publicar de nuevo sigue desde el que falló, sin repetir los hechos.',
     jiraPosted: 'Publicado en Jira.', jiraPostedByClaude: 'Claude ya lo publicó en Jira.', openComment: 'Ver en Jira',
     publish: (key: string) => `Publicar en ${key}`, publishing: 'Publicando…', confirmPublish: (key: string) => `¿Publicar en ${key}?`,
     copy: 'Copiar', copied: 'Copiado',
@@ -85,6 +97,18 @@ const TEXT = {
     translateFailed: 'Could not translate the report; the original is shown.', retry: 'Retry',
     jira: (key: string) => `QA comment for ${key}`,
     jiraPending: 'Claude could not post it on Jira. Review it (you can edit it) and post it with your Jira account.',
+    jiraPendingSteps: 'Claude left it ready with the changes that follow. Review the comment (you can edit it) and the steps, and publish it all with your Jira account.',
+    stepsTitle: 'After the comment',
+    stepTransition: (key: string, to: string) => `Move ${key} to ${to}`,
+    stepAssign: (key: string, name: string) => `Assign ${key} to ${name}`,
+    stepCreate: (type: string, summary: string, to: string) => `Create ${type} “${summary}”${to ? `, linked to ${to}` : ''}`,
+    stepDone: 'done', stepFailed: 'failed', stepPending: 'pending', itemOfStep: (n: number) => `the item from step ${n}`,
+    skippedSteps: 'Will not be made (Claude prepared them outside this ticket, or they could not be read):',
+    publishAll: (n: number) => `Publish on Jira (comment + ${n} ${n === 1 ? 'step' : 'steps'})`,
+    confirmAll: 'Publish it all on Jira?',
+    publishRest: (n: number) => `Publish ${n === 1 ? 'the pending step' : `the ${n} pending steps`}`,
+    confirmRest: 'Publish the steps?',
+    stepsLeft: 'The comment is posted; steps are left. Publishing again goes on from the one that failed, without repeating the ones done.',
     jiraPosted: 'Posted on Jira.', jiraPostedByClaude: 'Claude already posted it on Jira.', openComment: 'View on Jira',
     publish: (key: string) => `Post on ${key}`, publishing: 'Posting…', confirmPublish: (key: string) => `Post on ${key}?`,
     copy: 'Copy', copied: 'Copied',
@@ -191,12 +215,24 @@ function JiraCommentBlock({ automation, comment, t, onUpdate, onError }: {
     }
     setState('idle');
   };
+  const pendingSteps = comment.steps.filter((s) => !s.done).length;
+  const open = !comment.dismissed && (!comment.posted || pendingSteps > 0);
+  const status = comment.posted
+    ? pendingSteps > 0 ? t.stepsLeft : comment.url ? t.jiraPosted : t.jiraPostedByClaude
+    : comment.dismissed ? t.dismissed : comment.steps.length > 0 ? t.jiraPendingSteps : t.jiraPending;
+  const label = state === 'posting'
+    ? t.publishing
+    : comment.posted
+      ? state === 'armed' ? t.confirmRest : t.publishRest(pendingSteps)
+      : comment.steps.length === 0
+        ? state === 'armed' ? t.confirmPublish(comment.key) : t.publish(comment.key)
+        : state === 'armed' ? t.confirmAll : t.publishAll(comment.steps.length);
   return (
     <>
       <h3 className="rep-h">{t.jira(comment.key)}</h3>
-      <div className={`rep-jira${comment.posted || comment.dismissed ? ' posted' : ''}`}>
+      <div className={`rep-jira${open ? '' : ' posted'}`}>
         <p className="hint">
-          {comment.posted ? (comment.url ? t.jiraPosted : t.jiraPostedByClaude) : comment.dismissed ? t.dismissed : t.jiraPending}
+          {status}
           {comment.url && (
             <> <a href={comment.url} target="_blank" rel="noopener noreferrer">{t.openComment}</a></>
           )}
@@ -208,6 +244,13 @@ function JiraCommentBlock({ automation, comment, t, onUpdate, onError }: {
           rows={10}
           onChange={(e) => setBody(e.target.value)}
         />
+        {comment.steps.length > 0 && <JiraSteps steps={comment.steps} t={t} />}
+        {comment.skippedSteps.length > 0 && (
+          <div className="rep-jira-skipped">
+            <p className="hint">{t.skippedSteps}</p>
+            <ul>{comment.skippedSteps.map((why) => <li key={why}>{why}</li>)}</ul>
+          </div>
+        )}
         <div className="rep-jira-actions">
           <button
             type="button"
@@ -226,14 +269,45 @@ function JiraCommentBlock({ automation, comment, t, onUpdate, onError }: {
               {dismissArmed ? t.confirmDismiss : t.dismiss}
             </button>
           )}
-          {!comment.posted && !comment.dismissed && (
+          {open && (
             <button type="button" className="btn small primary" disabled={state === 'posting' || !body.trim()} onClick={() => void publish()}>
-              {state === 'posting' ? t.publishing : state === 'armed' ? t.confirmPublish(comment.key) : t.publish(comment.key)}
+              {label}
             </button>
           )}
         </div>
       </div>
     </>
+  );
+}
+
+/** The Jira changes after the comment, in order, with how each went; `$tc1` shows as the key it got. */
+function JiraSteps({ steps, t }: { steps: JiraStep[]; t: Text }) {
+  const made = new Map(steps.flatMap((s) => (s.op === 'create' && s.result ? [[s.ref, s.result] as const] : [])));
+  const name = (key: string): string => {
+    const at = steps.findIndex((s) => s.op === 'create' && s.ref === key);
+    return made.get(key) ?? (at >= 0 ? t.itemOfStep(at + 1) : key);
+  };
+  return (
+    <div className="rep-jira-steps">
+      <p className="hint">{t.stepsTitle}</p>
+      <ol>
+        {steps.map((s, i) => {
+          const what =
+            s.op === 'transition' ? t.stepTransition(name(s.key), s.to)
+            : s.op === 'assign' ? t.stepAssign(name(s.key), s.name || s.accountId)
+            : t.stepCreate(s.issueType, s.summary, s.relatesTo ? name(s.relatesTo) : '');
+          const tone = s.done ? 'ok' : s.error ? 'bad' : 'muted';
+          return (
+            <li key={i}>
+              <span className={`status-pill tone-${tone}`}><i />{s.done ? t.stepDone : s.error ? t.stepFailed : t.stepPending}</span>{' '}
+              {what}
+              {s.op === 'create' && s.result && <> · <b>{s.result}</b></>}
+              {s.error && <div className="text-bad">{s.error}</div>}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 

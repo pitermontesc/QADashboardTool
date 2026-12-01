@@ -2,6 +2,19 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.24.0] - 2026-11-30
+
+### Added
+- **The orchestrator does every Jira step, through the app.** In a run with no window the Jira connector's writes wait for an approval nobody can give (the organization requires it), so the orchestrator could not assign the ticket, post the verdict, move it or create the `[TC]` board items. Now:
+  - **Launching it assigns the ticket to you** (your click is the approval) and tells Claude who had it, to give it back at the end. If Jira cannot, the run starts anyway and the assignment becomes a step to publish.
+  - **Claude prepares the Jira writes instead of attempting them**: the QA comment and, after it, the steps in the skill's order (the transition for the verdict, the assignment back, each `[TC]` board item with its sprint, description and link to the ticket, and its transition).
+  - **One click publishes it all** with your Jira token: the report lists each step with **done / pending / failed** and Jira's reason, and the button reads **Publish on Jira (comment + N steps)**. The first step that fails stops the rest; publishing again goes on from there, without posting the comment or creating an item twice. A transition to the status the ticket already has does nothing.
+  - Only the run's ticket, its project and the items made by earlier steps can be changed; any other step Claude prepared is listed apart and never made.
+- `POST /api/automation/:id/jira-publish` (`jira-comment` does the same).
+
+### Changed
+- The assistant's **post the Jira comment** action also publishes the pending steps.
+
 ## [1.23.2] - 2026-11-30
 
 ### Fixed
