@@ -216,6 +216,8 @@ const jiraStepSchema = z.discriminatedUnion('op', [
 /**
  * The Jira changes Claude prepared, kept only if they stay on the comment's ticket, its project and
  * the issues made by earlier steps: the QA publishes them with one click, so nothing else may ride along.
+ * A transition or assignment may also go to an issue that already exists in the ticket's project (the
+ * [TC] items of an earlier run): publishing makes it only if Jira shows that issue linked to the ticket.
  * One that cannot be read or goes elsewhere is listed in `skippedSteps`, never made.
  */
 export function readJiraSteps(raw: unknown[], ticket: string, skipped: string[] = []): { steps: JiraStep[]; skippedSteps: string[] } {
@@ -241,9 +243,11 @@ export function readJiraSteps(raw: unknown[], ticket: string, skipped: string[] 
             : step.relatesTo && !known(step.relatesTo)
               ? `links to ${step.relatesTo}, which is not ${ticket} or an issue made by an earlier step`
               : ''
-        : known(step.key)
+        : known(step.key) || (!step.key.startsWith('$') && step.key.replace(/-\d+$/, '') === project)
           ? ''
-          : `changes ${step.key}, which is not ${ticket} or an issue made by an earlier step`;
+          : step.key.startsWith('$')
+            ? `changes ${step.key}, which no earlier step creates`
+            : `changes ${step.key}, which is not in project ${project}`;
     if (problem) {
       skippedSteps.push(`${label} (${step.op}): ${problem}`.slice(0, 500));
       return;

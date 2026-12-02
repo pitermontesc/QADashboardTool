@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.25.1] - 2026-12-02
+
+### Fixed
+- **A retest now hands the `[TC]` items to the TC executor.** When a ticket passed after an earlier run had failed, the `[TC]` board items already existed from that run, and the app only allowed steps on the ticket and on items made in the same run. So moving them to IN TEST and assigning them to the TC executor was listed under "Will not be made", and they stayed with the tester (AVM-7012). A transition or assignment can now go to an existing issue of the ticket's project, and publishing makes it only if Jira shows that issue linked to the ticket (or a sub-task of it). Otherwise the step fails and says why, and nothing is changed. Claude is told it may use the keys of an earlier run's `[TC]` items.
+
 ## [1.25.0] - 2026-12-01
 
 ### Added

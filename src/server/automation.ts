@@ -38,7 +38,7 @@ export function jiraInstruction(jira: JiraLaunch, lang: Lang): string {
       ` {op: transition, key, to} (transition id or name, or the target status), {op: assign, key, accountId, name},` +
       ` and for each issue to create (for example the TC board items) {op: create, ref: $tc1, project, issueType, summary, description (Markdown), assignee (accountId), fields ({customfield_N: value}, e.g. the active sprint id as a number), relatesTo (the key to link it to), linkType (Relates)}.` +
       ` In later steps use the ref ($tc1) as the key of the issue it creates. The dashboard sets the description again after creating it and makes the link.` +
-      ` Only ${key}, its project and the issues made by earlier steps are allowed. Read Jira as usual; testomat.io and the browser you do yourself, as the skill says.`
+      ` Steps may change ${key}, the issues made by earlier steps and the existing issues linked to ${key}, such as the [TC] items of an earlier run (to move them or assign them to the TC executor as the skill says, use their key: AVM-123); new issues only in its project. Read Jira as usual; testomat.io and the browser you do yourself, as the skill says.`
     );
   }
   const assigned = !tester
@@ -53,7 +53,7 @@ export function jiraInstruction(jira: JiraLaunch, lang: Lang): string {
     ` {op: transition, key, to} (id o nombre de la transicion, o el estado destino), {op: assign, key, accountId, name},` +
     ` y por cada issue a crear (por ejemplo los items [TC] del board) {op: create, ref: $tc1, project, issueType, summary, description (Markdown), assignee (accountId), fields ({customfield_N: valor}, p. ej. el id del sprint activo como numero), relatesTo (la key a la que se enlaza), linkType (Relates)}.` +
     ` En los pasos siguientes usa el ref ($tc1) como key del issue que crea. El dashboard vuelve a poner la descripcion despues de crearlo y hace el enlace.` +
-    ` Solo se permiten ${key}, su proyecto y los issues creados por pasos anteriores. Lee Jira como siempre; testomat.io y el navegador los haces tu, como dice el skill.`
+    ` Los pasos pueden cambiar ${key}, los issues creados por pasos anteriores y los issues que ya existen enlazados a ${key}, como los items [TC] de una corrida anterior (para moverlos o asignarlos al ejecutor de TCs como dice el skill, usa su key: AVM-123); los issues nuevos, solo en su proyecto. Lee Jira como siempre; testomat.io y el navegador los haces tu, como dice el skill.`
   );
 }
 

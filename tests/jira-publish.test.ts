@@ -11,6 +11,8 @@ import { startServer } from './helpers';
  *   who had it before; if Jira fails, the run still starts and Claude is told to prepare the assignment;
  * - Claude prepares the comment and the steps after it (transitions, assignments, new issues such as
  *   the TC board items, which may refer to each other as `$name`), only on its ticket and project;
+ *   (v1.25.1) a transition or assignment may go to an issue that already exists, such as the [TC]
+ *   items of an earlier run, and is made only if Jira shows it linked to the ticket;
  * - one click publishes the comment and then each step in order; the first that fails stops it and
  *   says why, and publishing again goes on from there without repeating what was done.
  */
@@ -33,6 +35,12 @@ function fakeJira() {
     next: 300,
     failLinks: false,
     failAssign: false,
+    /** Issues each issue is linked to, either way. */
+    links: new Map<string, string[]>(),
+  };
+  const link = (a: string, b: string) => {
+    state.links.set(a, [...(state.links.get(a) ?? []), b]);
+    state.links.set(b, [...(state.links.get(b) ?? []), a]);
   };
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
@@ -51,7 +59,9 @@ function fakeJira() {
       return Response.json({ key: made }, { status: 201 });
     }
     if (method === 'POST' && url.pathname === '/rest/api/2/issueLink') {
-      return state.failLinks ? Response.json({ errorMessages: ['No link issue permission'] }, { status: 400 }) : new Response(null, { status: 201 });
+      if (state.failLinks) return Response.json({ errorMessages: ['No link issue permission'] }, { status: 400 });
+      link(body.inwardIssue.key, body.outwardIssue.key);
+      return new Response(null, { status: 201 });
     }
     if (key && url.pathname.endsWith('/assignee')) {
       if (state.failAssign) return Response.json({ errorMessages: ['You cannot assign'] }, { status: 400 });
@@ -68,38 +78,44 @@ function fakeJira() {
     }
     if (key && method === 'PUT') return new Response(null, { status: 204 });
     if (key && method === 'GET') {
-      return Response.json({ key, fields: { status: { name: state.status.get(key) ?? '' }, assignee: state.assignee.get(key) ?? null } });
+      const issuelinks = (state.links.get(key) ?? []).map((other) => ({ type: { name: 'Relates' }, outwardIssue: { key: other } }));
+      return Response.json({ key, fields: { status: { name: state.status.get(key) ?? '' }, assignee: state.assignee.get(key) ?? null, issuelinks } });
     }
     return new Response('{}', { status: 404 });
   };
-  return { fetchImpl, writes, state };
+  return { fetchImpl, writes, state, link };
 }
 
 describe('Steps Claude prepares for Jira', () => {
   const create = { op: 'create', ref: '$tc1', project: 'AVM', issueType: 'Tests', summary: '[TC] AVM-101 Totals' };
 
-  it('keeps those on the ticket, its project and issues made by earlier steps; lists the rest', () => {
+  it('keeps those on the ticket, issues made by earlier steps and existing issues of its project; lists the rest', () => {
     const { steps, skippedSteps } = readJiraSteps(
       [
         { op: 'transition', key: 'AVM-101', to: '81' },
         create,
         { op: 'transition', key: '$tc1', to: 'In Progress' },
-        { op: 'assign', key: 'AVM-999', accountId: DEV.accountId }, // Another ticket.
+        { op: 'assign', key: 'OPS-7', accountId: DEV.accountId }, // Another project.
         { ...create, ref: '$tc2', project: 'OPS' }, // Another project.
         { op: 'transition', key: '$tc9', to: 'Done' }, // Never created.
         { ...create, ref: '$tc3', relatesTo: 'AVM-5' }, // Linked elsewhere.
         { ...create }, // Same ref again.
         { op: 'delete', key: 'AVM-101' }, // Not a step the app makes.
         { op: 'create', ref: '$tc4', project: 'AVM', issueType: 'Tests', summary: 'x', fields: { priority: 'High' } }, // Only custom fields.
+        // A [TC] item an earlier run created: publishing checks it is linked to the ticket.
+        { op: 'transition', key: 'AVM-250', to: 'On QA' },
+        { op: 'assign', key: 'AVM-250', accountId: DEV.accountId },
       ],
       'AVM-101',
     );
-    expect(steps.map((s) => (s.op === 'create' ? `create ${s.ref}` : `${s.op} ${s.key}`))).toEqual(['transition AVM-101', 'create $tc1', 'transition $tc1']);
+    expect(steps.map((s) => (s.op === 'create' ? `create ${s.ref}` : `${s.op} ${s.key}`))).toEqual([
+      'transition AVM-101', 'create $tc1', 'transition $tc1', 'transition AVM-250', 'assign AVM-250',
+    ]);
     expect(steps.every((s) => !s.done && s.result === '' && s.error === '')).toBe(true);
     expect(skippedSteps).toHaveLength(7);
-    expect(skippedSteps[0]).toMatch(/^#4 \(assign\): changes AVM-999/);
+    expect(skippedSteps[0]).toBe('#4 (assign): changes OPS-7, which is not in project AVM');
     expect(skippedSteps[1]).toMatch(/^#5 \(create\): creates in project OPS/);
-    expect(skippedSteps[2]).toMatch(/^#6 \(transition\): changes \$tc9/);
+    expect(skippedSteps[2]).toBe('#6 (transition): changes $tc9, which no earlier step creates');
     expect(skippedSteps[3]).toMatch(/^#7 \(create\): links to AVM-5/);
     expect(skippedSteps[4]).toMatch(/^#8 \(create\): \$tc1 is already used/);
     expect(skippedSteps[5]).toMatch(/^#9: /);
@@ -128,6 +144,7 @@ describe('The orchestrator does every Jira step through the dashboard', () => {
     await srv.reset();
     jira.writes.length = 0;
     Object.assign(jira.state, { failLinks: false, failAssign: false, next: 300 });
+    jira.state.links.clear();
     jira.state.status.set('AVM-101', 'On QA');
     jira.state.assignee.set('AVM-101', DEV);
   });
@@ -146,6 +163,7 @@ describe('The orchestrator does every Jira step through the dashboard', () => {
     expect(prompt).toContain(`Antes lo tenia ${DEV.displayName} (${DEV.accountId})`);
     expect(prompt).toContain('no las llames');
     expect(prompt).toContain('details.jiraComment.steps');
+    expect(prompt).toContain('los issues que ya existen enlazados a AVM-101, como los items [TC] de una corrida anterior');
     expect(prompt).not.toContain("'");
   });
 
@@ -224,5 +242,53 @@ describe('The orchestrator does every Jira step through the dashboard', () => {
     const comment = (await srv.call('POST', `/api/automation/${id}/jira-publish`, {})).body.details.jiraComment;
     expect(comment.steps[0]).toMatchObject({ done: true, result: 'On QA' });
     expect(jira.writes.filter((w) => w.includes('/transitions'))).toEqual([]);
+  });
+
+  const EXECUTOR = { displayName: 'Paulo Soto', accountId: '712020:paulo' };
+
+  it('a retest moves the [TC] items an earlier run created and assigns them to the TC executor', async () => {
+    // The first run (FAILED) created AVM-250 and AVM-251, linked to the ticket.
+    for (const tc of ['AVM-250', 'AVM-251']) {
+      jira.state.status.set(tc, 'In Progress');
+      jira.state.assignee.set(tc, { displayName: TESTER.name, accountId: TESTER.accountId });
+      jira.link(tc, 'AVM-101');
+    }
+    const { id } = await launch();
+    jira.writes.length = 0;
+    await report(id, [
+      { op: 'transition', key: 'AVM-101', to: 'Passed QA' },
+      { op: 'transition', key: 'AVM-250', to: 'On QA' },
+      { op: 'assign', key: 'AVM-250', accountId: EXECUTOR.accountId, name: EXECUTOR.displayName },
+      { op: 'transition', key: 'AVM-251', to: '61' },
+      { op: 'assign', key: 'AVM-251', accountId: EXECUTOR.accountId, name: EXECUTOR.displayName },
+    ]);
+    const comment = (await srv.call('POST', `/api/automation/${id}/jira-publish`, {})).body.details.jiraComment;
+    expect(comment.skippedSteps).toEqual([]);
+    expect(comment.steps.map((s: { done: boolean; result: string; error: string }) => [s.done, s.result, s.error])).toEqual([
+      [true, 'Passed QA', ''], [true, 'On QA', ''], [true, EXECUTOR.displayName, ''], [true, 'On QA', ''], [true, EXECUTOR.displayName, ''],
+    ]);
+    expect(jira.writes.slice(1)).toEqual([
+      'POST /rest/api/2/issue/AVM-101/transitions {"transition":{"id":"81"}}',
+      'POST /rest/api/2/issue/AVM-250/transitions {"transition":{"id":"61"}}',
+      `PUT /rest/api/2/issue/AVM-250/assignee {"accountId":"${EXECUTOR.accountId}"}`,
+      'POST /rest/api/2/issue/AVM-251/transitions {"transition":{"id":"61"}}',
+      `PUT /rest/api/2/issue/AVM-251/assignee {"accountId":"${EXECUTOR.accountId}"}`,
+    ]);
+    expect(jira.state.assignee.get('AVM-250')?.accountId).toBe(EXECUTOR.accountId);
+  });
+
+  it('an existing issue not linked to the ticket is not changed: the step fails and says why', async () => {
+    jira.state.status.set('AVM-999', 'In Progress');
+    const { id } = await launch();
+    jira.writes.length = 0;
+    await report(id, [
+      { op: 'assign', key: 'AVM-999', accountId: EXECUTOR.accountId },
+      { op: 'assign', key: 'AVM-101', accountId: DEV.accountId },
+    ]);
+    const comment = (await srv.call('POST', `/api/automation/${id}/jira-publish`, {})).body.details.jiraComment;
+    expect(jira.writes.filter((w) => !w.includes('/comment'))).toEqual([]);
+    expect(comment.steps[0]).toMatchObject({ done: false });
+    expect(comment.steps[0].error).toBe('AVM-999 no está enlazado a AVM-101: el dashboard solo cambia AVM-101, los issues enlazados a él y los que crean sus pasos');
+    expect(comment.steps[1].done).toBe(false);
   });
 });

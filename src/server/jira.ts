@@ -248,6 +248,16 @@ export async function fetchAssignee(creds: JiraCredentials, key: string, fetchIm
   return a?.accountId ? { accountId: a.accountId, name: a.displayName?.trim() || a.accountId } : null;
 }
 
+/** Whether `key` is linked to `ticket` (an issue link either way) or is one of its sub-tasks. */
+export async function isLinkedTo(creds: JiraCredentials, key: string, ticket: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  type Link = { inwardIssue?: { key?: string }; outwardIssue?: { key?: string } };
+  const issue = await write<{ fields?: { parent?: { key?: string } | null; issuelinks?: Link[] | null } }>(
+    creds, fetchImpl, 'GET', `${issuePath(key)}?fields=issuelinks,parent`,
+  );
+  const fields = issue.fields;
+  return fields?.parent?.key === ticket || (fields?.issuelinks ?? []).some((l) => l.inwardIssue?.key === ticket || l.outwardIssue?.key === ticket);
+}
+
 export async function assignIssue(creds: JiraCredentials, key: string, accountId: string, fetchImpl: typeof fetch = fetch): Promise<void> {
   await write(creds, fetchImpl, 'PUT', `${issuePath(key)}/assignee`, { accountId });
 }

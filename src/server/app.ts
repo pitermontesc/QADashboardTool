@@ -6,7 +6,7 @@ import { HttpError } from './errors.js';
 import { translateError } from './i18n.js';
 import type { Automation, AutomationDetails, AutomationKind, JiraStep, Lang, QueueItem, ReleaseInfo, TeamMember, TeamState, TeamView, UpdateState } from '../shared/types.js';
 import { SKILL_KINDS, checkSkill, launchBlocker, probeSetup, profileFacts, readyFacts, setupState, skillOf, type SetupFacts, type SetupProbe, type SkillRename } from './setup.js';
-import { assignIssue, createIssue, fetchAssignee, fetchJiraMyself, fetchJiraTickets, linkIssues, postJiraComment, searchJiraUsers, setDescription, transitionIssue } from './jira.js';
+import { assignIssue, createIssue, fetchAssignee, fetchJiraMyself, fetchJiraTickets, isLinkedTo, linkIssues, postJiraComment, searchJiraUsers, setDescription, transitionIssue } from './jira.js';
 import { PROFILE_FILE, profileInputSchema, readQaProfile, writeQaProfile } from './profile.js';
 import { appVersion, compareVersions, fetchLatestRelease, type LatestRelease } from './updates.js';
 import { buildTeamFile, displayPath, prepareTeamFolder, readTeamFolder, removeTeamFile, syncedFolders, teamFileName, writeTeamFile } from './team.js';
@@ -1107,8 +1107,14 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   /** Runs being published: a second click while Jira is answering does not make anything twice. */
   const posting = new Set<string>();
 
-  /** Makes one prepared Jira step; `refs` maps `$name` to the issues earlier steps created. */
-  const runJiraStep = async (id: string, index: number, step: JiraStep, refs: Map<string, string>): Promise<string> => {
+  /**
+   * Makes one prepared Jira step of `ticket`'s comment; `refs` maps `$name` to the issues earlier
+   * steps created. An issue that already existed (the [TC] items of an earlier run) is changed only
+   * if Jira shows it linked to the ticket; `linked` remembers the ones already checked.
+   */
+  const runJiraStep = async (
+    id: string, ticket: string, index: number, step: JiraStep, refs: Map<string, string>, linked: Set<string>,
+  ): Promise<string> => {
     const creds = store.getJiraCredentials();
     const fetchImpl = options.fetchImpl;
     const keyOf = (key: string): string => {
@@ -1117,9 +1123,18 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
       if (!made) throw new HttpError(409, `${key} was not created by an earlier step`);
       return made;
     };
-    if (step.op === 'transition') return transitionIssue(creds, keyOf(step.key), step.to, fetchImpl);
+    const targetOf = async (key: string): Promise<string> => {
+      const target = keyOf(key);
+      if (key.startsWith('$') || target === ticket || linked.has(target)) return target;
+      if (!(await isLinkedTo(creds, target, ticket, fetchImpl))) {
+        throw new HttpError(409, `${target} is not linked to ${ticket}: the dashboard only changes ${ticket}, the issues linked to it and the ones its steps create`);
+      }
+      linked.add(target);
+      return target;
+    };
+    if (step.op === 'transition') return transitionIssue(creds, await targetOf(step.key), step.to, fetchImpl);
     if (step.op === 'assign') {
-      await assignIssue(creds, keyOf(step.key), step.accountId, fetchImpl);
+      await assignIssue(creds, await targetOf(step.key), step.accountId, fetchImpl);
       return step.name || step.accountId;
     }
     // A retry does not create it again: its key was saved as soon as Jira made it.
@@ -1156,6 +1171,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
         store.saveJiraCommentPosted(id, text, url);
       }
       const refs = new Map<string, string>();
+      const linked = new Set<string>();
       for (const [index, step] of comment.steps.entries()) {
         if (step.done) {
           if (step.op === 'create') refs.set(step.ref, step.result);
@@ -1163,7 +1179,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
         }
         const current = store.getAutomation(id)!.details!.jiraComment!.steps[index]!;
         try {
-          const result = await runJiraStep(id, index, current, refs);
+          const result = await runJiraStep(id, comment.key, index, current, refs, linked);
           store.saveJiraStep(id, index, { done: true, result, error: '' });
           log.info('jira.step', { run: id, op: step.op, key: step.op === 'create' ? result : refs.get(step.key) ?? step.key });
         } catch (err) {

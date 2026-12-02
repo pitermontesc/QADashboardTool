@@ -99,6 +99,10 @@ const ES: ReadonlyArray<[RegExp, (...groups: string[]) => string]> = [
     () => 'Espera a que no haya ejecuciones en curso ni en cola (o detenlas) antes de reemplazar los datos',
   ],
   [/^not a Jira accountId$/, () => 'no es un accountId de Jira'],
+  [
+    /^(\S+) is not linked to (\S+): the dashboard only changes/,
+    (key, ticket) => `${key} no está enlazado a ${ticket}: el dashboard solo cambia ${ticket}, los issues enlazados a él y los que crean sus pasos`,
+  ],
   [/^There is no data to back up yet$/, () => 'Todavía no hay datos que respaldar'],
   [/^That backup cannot be read$/, () => 'Ese respaldo no se puede leer'],
   [/^That backup does not exist$/, () => 'Ese respaldo no existe'],
