@@ -5,7 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [1.25.1] - 2026-12-02
 
 ### Fixed
-- **A retest now hands the `[TC]` items to the TC executor.** When a ticket passed after an earlier run had failed, the `[TC]` board items already existed from that run, and the app only allowed steps on the ticket and on items made in the same run. So moving them to IN TEST and assigning them to the TC executor was listed under "Will not be made", and they stayed with the tester (AVM-7012). A transition or assignment can now go to an existing issue of the ticket's project, and publishing makes it only if Jira shows that issue linked to the ticket (or a sub-task of it). Otherwise the step fails and says why, and nothing is changed. Claude is told it may use the keys of an earlier run's `[TC]` items.
+- **The `[TC]` items reach the TC executor on every ticket.** When a ticket passed, its `[TC]` board items had to go to On QA (the IN TEST column) and to the TC executor, but that depended on Claude remembering it, and on a retest the app refused it: the items already existed from the failed run, and only the ticket and items made in the same run could be changed. On AVM-7012 those steps were listed under "Will not be made" and the items stayed with the tester. Now:
+  - **Claude is told the cycle on every ticket**, with the TC executor from your QA profile: one `[TC]` item per TC, linked to the ticket (reuse the existing ones, create the missing ones), In Progress with the tester, and on PASSED or PASSED W/F to On QA with the executor. With any other verdict they stay with the tester.
+  - **The app adds what is missing:** when the ticket passes, each `[TC]` item made by the run, or by an earlier run of the same ticket, that has no assignment to the TC executor gets **Move to On QA** and **Assign to** the executor at the end of the steps, so you see and publish them with the rest. An item an earlier run already handed off is left alone. With no TC executor in the profile, nothing is added.
+  - **A step can change an existing issue linked to the ticket**, such as a `[TC]` item of an earlier run or one made by hand. Publishing first checks in Jira that the issue is linked to the ticket (or is a sub-task of it); if it is not, the step fails, says why, and nothing is changed.
 
 ## [1.25.0] - 2026-12-01
 

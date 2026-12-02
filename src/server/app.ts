@@ -19,7 +19,7 @@ import { ASSISTANT_SCHEMA, assistantContext, assistantPrompt, assistantSystem, p
 import { findSite, isTicketKey, readyStatuses, siteForStatus } from '../shared/orchestrator.js';
 import { isEnvironmentBlock, isSessionExpired, isUsageLimit, laneOf, queuePosition, ticketsToValidate } from '../shared/queue.js';
 import { claimFor, teamClaims } from '../shared/claims.js';
-import { VERDICTS_BY_KIND, automationTitle, jiraInstruction, reportInstruction, runForAutomation, type JiraLaunch } from './automation.js';
+import { VERDICTS_BY_KIND, automationTitle, handOffTcItems, jiraInstruction, reportInstruction, runForAutomation, type JiraLaunch } from './automation.js';
 import {
   automationResultSchema, backupSchema, type AutomationResult, jiraConfigSchema, reportBugsEditSchema, reportTranslationSchema, runInputSchema, settingsSchema,
 } from './schemas.js';
@@ -662,7 +662,12 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     }
     const { verdict, summary, link } = result;
     // In test mode nothing goes to Jira: a comment Claude prepared anyway is not offered for posting.
-    const details = automation.dryRun && result.details ? { ...result.details, jiraComment: null } : result.details;
+    let details = automation.dryRun && result.details ? { ...result.details, jiraComment: null } : result.details;
+    // When the ticket passes, its [TC] items go to the TC executor even if Claude left that step out.
+    if (automation.kind === 'orchestrator' && details?.jiraComment) {
+      const earlier = store.getState().automations.filter((a) => a.id !== id);
+      details = { ...details, jiraComment: handOffTcItems(details.jiraComment, verdict, readQaProfile(profileFile).tcExecutor, earlier) };
+    }
     const runInput = runInputSchema.parse(runForAutomation(automation, store.getState().settings, result));
     const finished = store.finishAutomation(id, { verdict, summary, link, details }, runInput);
     if (finished) {
@@ -736,17 +741,19 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
    */
   const assignForRun = async (key: string): Promise<JiraLaunch> => {
     const creds = store.getJiraCredentials();
-    if (!creds.site || !creds.email || !creds.token) return { key, tester: null, previous: null, error: 'Jira is not connected in the dashboard' };
+    const profile = readQaProfile(profileFile);
+    const tcExecutor = profile.tcExecutor;
+    if (!creds.site || !creds.email || !creds.token) return { key, tester: null, previous: null, error: 'Jira is not connected in the dashboard', tcExecutor };
     try {
-      const tester = readQaProfile(profileFile).tester ?? (await fetchJiraMyself(creds, options.fetchImpl));
+      const tester = profile.tester ?? (await fetchJiraMyself(creds, options.fetchImpl));
       const previous = await fetchAssignee(creds, key, options.fetchImpl);
       if (previous?.accountId !== tester.accountId) await assignIssue(creds, key, tester.accountId, options.fetchImpl);
       log.info('jira.assign', { key, to: tester.name, from: previous?.name ?? 'nobody' });
-      return { key, tester, previous, error: '' };
+      return { key, tester, previous, error: '', tcExecutor };
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
       log.warn('jira.assign-failed', { key, error });
-      return { key, tester: null, previous: null, error };
+      return { key, tester: null, previous: null, error, tcExecutor };
     }
   };
 

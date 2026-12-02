@@ -1,6 +1,6 @@
 import { isRegressionType, isSmokeType } from '../shared/orchestrator.js';
 import { toYmd } from '../shared/dates.js';
-import type { Automation, AutomationKind, Lang, QaPerson, Result, Settings, TestRunInput, Verdict } from '../shared/types.js';
+import type { Automation, AutomationKind, JiraComment, JiraStep, Lang, QaPerson, Result, Settings, TestRunInput, Verdict } from '../shared/types.js';
 import type { AutomationResult } from './schemas.js';
 
 /** What the dashboard did in Jira before launching an orchestrator run, for its prompt. */
@@ -12,6 +12,8 @@ export interface JiraLaunch {
   previous: QaPerson | null;
   /** Why it could not be assigned. */
   error: string;
+  /** Who runs the TCs (the QA profile's TC executor): the [TC] items go to them when the ticket passes. Null: they stay with the tester. */
+  tcExecutor: QaPerson | null;
 }
 
 /** No single quotes: the prompt text must survive any quoting. */
@@ -31,6 +33,14 @@ export function jiraInstruction(jira: JiraLaunch, lang: Lang): string {
       : previous?.accountId === tester.accountId
         ? `${key} was already assigned to the tester, ${who(tester, '')}, before this run: skip the assignment and find the previous holder in its changelog as the skill says.`
         : `The dashboard assigned ${key} to the tester, ${who(tester, '')}, before launching you: skip the assignment. Before, it was assigned to ${who(previous, 'nobody')}: that is the previous holder to give it back to.`;
+    const handOff = jira.tcExecutor
+      ? `move every [TC] item of ${key} (the new ones and those of an earlier run) to On QA (the IN TEST column) and assign it to the TC executor, ${who(jira.tcExecutor, '')}`
+      : `leave every [TC] item of ${key} with the tester and move it to On QA (the IN TEST column): the QA profile has no TC executor`;
+    const tcItems =
+      ` [TC] ITEMS, on every ticket: each TC you create or reuse in testomat.io has one [TC] item on the board (issue type Tests, summary "[TC] ${key} <TC title>", linked to ${key}).` +
+      ` Find the existing ones in Jira (linked to ${key}) and reuse them by their key; create only the missing ones, assigned to the tester, and move them to In Progress.` +
+      ` If the verdict is PASSED or PASSED W/F, then ${handOff}. With any other verdict they stay In Progress with the tester.` +
+      ` If the verdict passes and a [TC] item made by a create step has no assignment to the TC executor, the dashboard adds it.`;
     return (
       ` -- JIRA WRITES: in this unattended run the Jira tools that change something (assign, comment, transition, create, edit, link) need an approval nobody can give, so do not call them.` +
       ` Prepare them instead: the tester publishes them from the QA Dashboard with one click, with their Jira token. ${assigned}` +
@@ -38,7 +48,8 @@ export function jiraInstruction(jira: JiraLaunch, lang: Lang): string {
       ` {op: transition, key, to} (transition id or name, or the target status), {op: assign, key, accountId, name},` +
       ` and for each issue to create (for example the TC board items) {op: create, ref: $tc1, project, issueType, summary, description (Markdown), assignee (accountId), fields ({customfield_N: value}, e.g. the active sprint id as a number), relatesTo (the key to link it to), linkType (Relates)}.` +
       ` In later steps use the ref ($tc1) as the key of the issue it creates. The dashboard sets the description again after creating it and makes the link.` +
-      ` Steps may change ${key}, the issues made by earlier steps and the existing issues linked to ${key}, such as the [TC] items of an earlier run (to move them or assign them to the TC executor as the skill says, use their key: AVM-123); new issues only in its project. Read Jira as usual; testomat.io and the browser you do yourself, as the skill says.`
+      ` Steps may change ${key}, the issues made by earlier steps and the existing issues linked to ${key}, such as the [TC] items of an earlier run (to move them or assign them to the TC executor as the skill says, use their key: AVM-123); new issues only in its project. Read Jira as usual; testomat.io and the browser you do yourself, as the skill says.` +
+      tcItems
     );
   }
   const assigned = !tester
@@ -46,6 +57,14 @@ export function jiraInstruction(jira: JiraLaunch, lang: Lang): string {
     : previous?.accountId === tester.accountId
       ? `${key} ya estaba asignado al tester, ${who(tester, '')}, antes de esta corrida: salta la asignacion y busca al responsable anterior en su changelog como dice el skill.`
       : `El dashboard asigno ${key} al tester, ${who(tester, '')}, antes de lanzarte: salta la asignacion. Antes lo tenia ${who(previous, 'nadie')}: es el responsable anterior al que se devuelve.`;
+  const handOff = jira.tcExecutor
+    ? `pasa cada item [TC] de ${key} (los nuevos y los de una corrida anterior) a On QA (la columna IN TEST) y asignalo al ejecutor de TCs, ${who(jira.tcExecutor, '')}`
+    : `deja cada item [TC] de ${key} con el tester y pasalo a On QA (la columna IN TEST): el perfil de QA no tiene ejecutor de TCs`;
+  const tcItems =
+    ` ITEMS [TC], en todo ticket: cada TC que creas o reutilizas en testomat.io tiene un item [TC] en el board (tipo Tests, resumen "[TC] ${key} <titulo del TC>", enlazado a ${key}).` +
+    ` Busca en Jira los que ya existen (enlazados a ${key}) y reutilizalos por su key; crea solo los que faltan, asignados al tester, y pasalos a In Progress.` +
+    ` Si el veredicto es PASSED o PASSED W/F, ${handOff}. Con cualquier otro veredicto se quedan In Progress con el tester.` +
+    ` Si el veredicto pasa y un item [TC] creado por un paso create no tiene la asignacion al ejecutor de TCs, el dashboard la agrega.`;
   return (
     ` -- ESCRITURAS EN JIRA: en esta corrida sin supervision las herramientas de Jira que cambian algo (asignar, comentar, transicionar, crear, editar, enlazar) piden una aprobacion que nadie puede dar, asi que no las llames.` +
     ` Preparalas: el tester las publica desde el QA Dashboard con un clic, con su token de Jira. ${assigned}` +
@@ -53,8 +72,44 @@ export function jiraInstruction(jira: JiraLaunch, lang: Lang): string {
     ` {op: transition, key, to} (id o nombre de la transicion, o el estado destino), {op: assign, key, accountId, name},` +
     ` y por cada issue a crear (por ejemplo los items [TC] del board) {op: create, ref: $tc1, project, issueType, summary, description (Markdown), assignee (accountId), fields ({customfield_N: valor}, p. ej. el id del sprint activo como numero), relatesTo (la key a la que se enlaza), linkType (Relates)}.` +
     ` En los pasos siguientes usa el ref ($tc1) como key del issue que crea. El dashboard vuelve a poner la descripcion despues de crearlo y hace el enlace.` +
-    ` Los pasos pueden cambiar ${key}, los issues creados por pasos anteriores y los issues que ya existen enlazados a ${key}, como los items [TC] de una corrida anterior (para moverlos o asignarlos al ejecutor de TCs como dice el skill, usa su key: AVM-123); los issues nuevos, solo en su proyecto. Lee Jira como siempre; testomat.io y el navegador los haces tu, como dice el skill.`
+    ` Los pasos pueden cambiar ${key}, los issues creados por pasos anteriores y los issues que ya existen enlazados a ${key}, como los items [TC] de una corrida anterior (para moverlos o asignarlos al ejecutor de TCs como dice el skill, usa su key: AVM-123); los issues nuevos, solo en su proyecto. Lee Jira como siempre; testomat.io y el navegador los haces tu, como dice el skill.` +
+    tcItems
   );
+}
+
+/** A `create` step that makes a [TC] board item. */
+const isTcItem = (step: JiraStep): step is Extract<JiraStep, { op: 'create' }> =>
+  step.op === 'create' && (/^\[TC\]/i.test(step.summary) || /^tests?$/i.test(step.issueType));
+
+/**
+ * When the ticket passes (PASSED or PASSED W/F), each [TC] item goes to the TC executor, in On QA (the
+ * IN TEST column). Claude is asked to prepare that; if a [TC] item made by this run, or by an earlier
+ * run of the same ticket, has no assignment to the executor among the steps, the dashboard adds the
+ * transition and the assignment at the end, so the QA sees and publishes them with the rest.
+ */
+export function handOffTcItems(comment: JiraComment, verdict: Verdict, executor: QaPerson | null, earlier: Automation[]): JiraComment {
+  if (!executor || (verdict !== 'PASSED' && verdict !== 'PASSED W/F')) return comment;
+  const items: string[] = [];
+  // Handed to the executor already (in this run's steps, or published by an earlier run): it may be further along the board.
+  const handedOff = new Set<string>();
+  for (const a of earlier) {
+    if (a.kind !== 'orchestrator' || a.target !== comment.key) continue;
+    const steps = a.details?.jiraComment?.steps ?? [];
+    const made = new Map(steps.flatMap((s) => (s.op === 'create' && s.done && s.result ? [[s.ref, s.result] as const] : [])));
+    for (const s of steps) {
+      if (isTcItem(s) && s.done && s.result) items.push(s.result);
+      if (s.op === 'assign' && s.done && s.accountId === executor.accountId) handedOff.add(made.get(s.key) ?? s.key);
+    }
+  }
+  items.push(...comment.steps.filter(isTcItem).map((s) => s.ref));
+  for (const s of comment.steps) if (s.op === 'assign' && s.accountId === executor.accountId) handedOff.add(s.key);
+  const added = [...new Set(items)]
+    .filter((key) => !handedOff.has(key))
+    .flatMap((key): JiraStep[] => [
+      { op: 'transition', key, to: 'On QA', done: false, result: '', error: '' },
+      { op: 'assign', key, accountId: executor.accountId, name: executor.name, done: false, result: '', error: '' },
+    ]);
+  return added.length ? { ...comment, steps: [...comment.steps, ...added] } : comment;
 }
 
 export const VERDICTS_BY_KIND: Record<AutomationKind, Verdict[]> = {
