@@ -263,6 +263,16 @@ The orchestrator is a team of agents: an analyst who audits the acceptance crite
 
 Most tickets are S, so a normal run usually shows one or two agents at work. To run the whole team on any ticket, click **Full** on its card instead of **Run QA orchestrator**. The prompt then asks the skill for full coverage: the full M pipeline whatever the size, the regression runner as its own agent, the TC author (drafts in the run folder when publishing needs an approval nobody can give in the background) and the bug reporter for every failure. An agent that cannot run is marked blocked in the report with the reason, never skipped in silence.
 
+**Which one do I click?** Both buttons launch the same orchestrator on the ticket; what changes is how many agents work:
+
+| Ticket | Run QA orchestrator | Full |
+| --- | --- | --- |
+| **S** | The small team from the table above, in about 1 hour. | The whole team: a real impact review, a separate strategist and the regression runner as its own agent. Slower, and more tokens. |
+| **M** | The whole team. | Almost the same, but no agent may be merged or skipped to save time. |
+| **L** | Scoping by tiers first; nothing touches the app until you pick one. | Runs the tier with the most coverage. |
+
+For most tickets **Run QA orchestrator** is enough. Click **Full** when a small ticket touches something sensitive (a shared component, permissions or accounting) or when you want more evidence before passing it.
+
 - **It takes longer and uses more tokens.** The skill aims at up to 2.5 hours for the full pipeline, against about 1 hour for an S run. Use it for tickets that touch shared components, permissions, accounting or anything risky, or when the normal run left you with doubts.
 - **The report says so.** It shows **Full coverage: with every orchestrator agent** under its title. What each agent did is in the skill's own report, `REPORT.md`, in `~/qa-dashboard-runs/outputs/avm-orch/<TICKET>/<date-time>/`.
 - **It keeps full coverage in the queue.** If the site is busy, the ticket waits in the queue with full coverage, and so does its automatic retry. **Validate all** queues the usual (sized) runs.
