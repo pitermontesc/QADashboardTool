@@ -2,6 +2,7 @@ import type {
   ActivityItem, AppState, AssistantReply, AssistantTurn, Automation, Backup, BackupList, JiraConfigInput, JiraState, Lang, QaPerson, QaProfile, QueueItem, TeamView, ReportBugEdit, SetupState, Settings, TestRun, TestRunInput,
 } from '../shared/types';
 import type { ReportSpan, SavedReportList, WorkReportFile } from '../shared/workReport';
+import type { SiteLoginList, SiteLoginResult } from '../shared/siteLogin';
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
@@ -42,6 +43,11 @@ export const api = {
   workReport: (span: ReportSpan, back: number, lang: Lang) =>
     request<WorkReportFile>('GET', `/api/work-report?span=${span}&back=${back}&lang=${lang}`),
   savedReports: () => request<SavedReportList>('GET', '/api/work-reports'),
+  siteLogins: () => request<SiteLoginList>('GET', '/api/site-logins'),
+  saveSiteLogin: (site: string, username: string, password: string) =>
+    request<SiteLoginList>('PUT', `/api/site-logins/${encodeURIComponent(site)}`, { username, password: password || undefined }),
+  deleteSiteLogin: (site: string) => request<SiteLoginList>('DELETE', `/api/site-logins/${encodeURIComponent(site)}`),
+  testSiteLogin: (site: string) => request<SiteLoginResult>('POST', `/api/site-logins/${encodeURIComponent(site)}/test`, {}),
   restoreBackup: (name: string) => request<AppState>('POST', `/api/backups/${encodeURIComponent(name)}/restore`, {}),
   getLog: () => request<{ file: string; lines: string[] }>('GET', '/api/log'),
   saveJiraConfig: (config: JiraConfigInput) => request<JiraState>('PUT', '/api/jira/config', config),

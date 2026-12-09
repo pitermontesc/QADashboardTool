@@ -1,6 +1,6 @@
 {
   "name": "qa-dashboard-tool",
-  "version": "1.26.1",
+  "version": "1.27.0",
   "private": true,
   "description": "Local dashboard to log QA tests (daily, Smoke, Regression) with Jira tickets",
   "type": "module",
@@ -63,7 +63,10 @@
       "target": "dir",
       "identity": null,
       "icon": "build/icon.png",
-      "artifactName": "QA-Dashboard-${version}-${arch}.${ext}"
+      "artifactName": "QA-Dashboard-${version}-${arch}.${ext}",
+      "extendInfo": {
+        "NSAppleEventsUsageDescription": "QA Dashboard signs in to the sites under test in Google Chrome when their session expires, with the username and password you saved."
+      }
     },
     "dmg": {
       "title": "QA Dashboard ${version}"

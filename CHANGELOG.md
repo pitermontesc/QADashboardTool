@@ -2,6 +2,13 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.27.0] - 2026-12-09
+
+### Added
+- **The app signs in when a site's session expires.** Claude does not type passwords, so an expired session in Chrome used to pause the site until you signed in by hand. Now **Types & settings → Sign-in to the sites** keeps a username and password per site, and when a queued run ends because the session expired, the app signs in to that site in your Chrome (a new tab it fills in, checks and closes) and the queue goes on with the blocked run first. If it cannot (wrong password, a second factor, Chrome not allowing it), the site stays paused and says why. It signs in on its own at most once every 15 minutes per site, and **Try** signs in on demand.
+  - Passwords are encrypted with the macOS Keychain (Electron's safeStorage) in `site-logins.json` next to the data, readable only by your user; they never come back through the API and are not in the backups. Desktop app only.
+  - Needs, once, Chrome's **View → Developer → Allow JavaScript from Apple Events**, and allowing QA Dashboard to control Chrome when macOS asks.
+
 ## [1.26.1] - 2026-12-09
 
 ### Changed

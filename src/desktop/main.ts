@@ -1,4 +1,4 @@
-import { BrowserWindow, Menu, app, dialog, nativeTheme, shell, type MenuItemConstructorOptions } from 'electron';
+import { BrowserWindow, Menu, app, dialog, nativeTheme, safeStorage, shell, type MenuItemConstructorOptions } from 'electron';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { APP_NAME, DEFAULT_PORT, HOST, defaultDataDir, startServer } from '../server/start.js';
@@ -84,7 +84,13 @@ async function existingAppServes(): Promise<boolean> {
 /** Starts the server or reuses one already running (two servers on the same file would overwrite each other). */
 async function ensureServer(): Promise<void> {
   try {
-    await startServer({ port: PORT, dataDir: defaultDataDir(), clientDir: path.join(app.getAppPath(), 'dist/client') });
+    // The saved site passwords are encrypted with a key macOS keeps in the Keychain for this app.
+    const secrets = {
+      available: () => safeStorage.isEncryptionAvailable(),
+      encrypt: (text: string) => safeStorage.encryptString(text),
+      decrypt: (data: Buffer) => safeStorage.decryptString(data),
+    };
+    await startServer({ port: PORT, dataDir: defaultDataDir(), clientDir: path.join(app.getAppPath(), 'dist/client'), appOptions: { secrets } });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE' && (await existingAppServes())) return;
     throw err;

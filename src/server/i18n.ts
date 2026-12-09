@@ -79,6 +79,12 @@ const ES: ReadonlyArray<[RegExp, (...groups: string[]) => string]> = [
   [/^Two sites cannot use the same Jira status$/, () => 'Dos sitios no pueden usar el mismo estado de Jira'],
   [/^The regression site must be one of the sites$/, () => 'El sitio de la regresión tiene que ser uno de los sitios'],
   [/^That site does not exist: choose (.+)$/, (names) => `Ese sitio no existe: elige ${orToSpanish(names)}`],
+  [/^That site does not exist$/, () => 'Ese sitio no existe'],
+  [/^The username is missing$/, () => 'Falta el usuario'],
+  [/^The password is missing$/, () => 'Falta la contraseña'],
+  [/^Saving passwords only works in the desktop app \(it encrypts them with the macOS Keychain\)$/, () => 'Guardar contraseñas solo funciona en la app de escritorio (las cifra con el Llavero de macOS)'],
+  [/^This site has no saved sign-in$/, () => 'Este sitio no tiene inicio de sesión guardado'],
+  [/^A run is using this site right now: try when it finishes$/, () => 'Hay una ejecución usando este sitio: inténtalo cuando termine'],
   [
     /^Invalid test run: paste its link \((.+)\) or its ID \(e\.g\. #b333fb92\)$/,
     (hosts) => `Test run inválido: pega el link (${hosts === 'no domains configured' ? 'sin dominios configurados' : hosts}) o su ID (p. ej. #b333fb92)`,

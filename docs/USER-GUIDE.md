@@ -543,6 +543,14 @@ Add the environments you test on and remove the ones you do not use with the ×.
 
 Changes are saved together with **Save sites & skills**; **Restore defaults** brings back the AVM values. The app rejects invalid values (URLs that are not http(s), skills with spaces or quotes, repeated ids or Jira statuses) and explains why.
 
+**Sign-in to the sites.** Claude does not type passwords, so when a site's session expires in the Chrome Claude uses, a run ends BLOCKED. Save a username and password per site here and the app signs in for you instead:
+
+1. Once, in Chrome: **View → Developer → Allow JavaScript from Apple Events**.
+2. Type the site's username and password and click **Save**, then **Try**. The app opens the site in a new Chrome tab, fills in the sign-in form (Keycloak's, on one page or two), checks that it is back on the site and closes the tab. The first time, macOS asks whether QA Dashboard may control Google Chrome: allow it.
+3. From then on, when a queued run ends because the session expired, the site pauses for a moment ("signing in with the saved username…"), the app signs in, and the queue goes on with the blocked run first. If it cannot (wrong password, a second factor, the Chrome option off), the site stays paused and says why: sign in by hand and click **Resume**. It signs in on its own at most once every 15 minutes per site.
+
+Passwords are kept encrypted with a key macOS keeps in the Keychain for this app, in `site-logins.json` next to the data file. They never come back to the screen, are not in the backups or exports, and only work on this Mac and user account. This only works in the desktop app; **Delete** removes a site's sign-in.
+
 **Language.** English or Spanish (see [Language: English or Spanish](#language-english-or-spanish)).
 
 **Appearance.** **Automatic** (follows the macOS light or dark mode), **Light** or **Dark**. You can also change it with the sun, moon or screen button in the header (each click moves to the next one) and, in the desktop app, from **View → Appearance**. The app window and menus follow the chosen theme.

@@ -167,6 +167,10 @@ tests/       Statistics, API (real server on a temporary port) and UI (jsdom)
 | POST | `/api/backups/:name/restore` | Restores the runs, reports and settings of a copy (the Jira connection is kept); a copy of the current data is kept first; 409 while a run is in progress or queued |
 | GET | `/api/work-report` | The work report of a week or a month: `?span=week\|month&back=N` (0 = this one, 1 = the one before…) `&lang=es\|en`; returns `{name, period, label, empty, counts, html, text}`: the standalone HTML file and the short text for a channel |
 | GET | `/api/work-reports` | The work reports the app saved on its own when a week or a month ended (`{dir, items}`, newest first) |
+| GET | `/api/site-logins` | The saved sign-ins per site (`{available, logins: [{site, username}]}`); passwords never come back |
+| PUT | `/api/site-logins/:site` | Saves a site's username and password (`{username, password?}`; without a password, keeps the saved one), encrypted with the macOS Keychain |
+| DELETE | `/api/site-logins/:site` | Deletes a site's saved sign-in |
+| POST | `/api/site-logins/:site/test` | Signs in to the site now in Chrome with its saved sign-in (refused while a run uses the site) |
 | GET | `/api/log` | The last 300 lines of the app log (`{file, lines}`) |
 | POST | `/api/setup/check` | Checks the Mac again (Claude Code, its sign-in, the configured skills, Claude in Chrome, the QA profile, Jira) and returns the state |
 | POST | `/api/updates/check` | Asks GitHub for the latest release now and returns the state (`update`: `{current, arch, latest, available, checkedAt, error}`) |

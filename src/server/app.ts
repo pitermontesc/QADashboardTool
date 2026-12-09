@@ -13,6 +13,8 @@ import { PROFILE_FILE, profileInputSchema, readQaProfile, writeQaProfile } from 
 import { appVersion, compareVersions, fetchLatestRelease, type LatestRelease } from './updates.js';
 import { buildTeamFile, displayPath, prepareTeamFolder, readTeamFolder, removeTeamFile, syncedFolders, teamFileName, writeTeamFile } from './team.js';
 import { orList, orchestratorPrompt, regressionPrompt, smokePrompt } from './orchestrator.js';
+import { chromeLogin, SiteLoginStore, type ChromeLogin, type SecretBox } from './siteLogins.js';
+import { loginFailureText, type SiteLoginList, type SiteLoginResult } from '../shared/siteLogin.js';
 import {
   MAX_RUN_MS, isClaudeProcess, lastMessage, launchClaude, readActivity, runAssistant, stopPid, translateReport,
   type ClaudeHandle, type ClaudeLauncher, type ReportTranslator,
@@ -65,7 +67,16 @@ export interface AppOptions {
   version?: string;
   /** Wait before the first update check (default 10 s, so it never slows down the start). */
   firstUpdateCheckMs?: number;
+  /** Encrypts the saved site passwords (the desktop app gives one backed by the macOS Keychain); without it none is kept. */
+  secrets?: SecretBox;
+  /** Signs in to a site in Chrome; injectable so the tests never touch Chrome. */
+  chromeLogin?: ChromeLogin;
+  /** Least time between two automatic sign-ins on the same site (default 15 min), so a failing one never loops. */
+  autoLoginGapMs?: number;
 }
+
+/** Default least time between two automatic sign-ins on a site. */
+const AUTO_LOGIN_GAP_MS = 15 * 60_000;
 
 /** Default pause between runs on a site, so Chrome and the site settle before the next one. */
 const LANE_GAP_MS = 30_000;
@@ -955,6 +966,63 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
 
   /** When each lane was last resumed: earlier BLOCKED runs no longer count towards pausing it. */
   const resumedAt = new Map<string, number>();
+
+  // ── Sign-in to the sites: the app signs in when a session expires, never Claude ──────────────────
+  const siteLogins = new SiteLoginStore(path.join(path.dirname(store.file), 'site-logins.json'), options.secrets);
+  const signInChrome = options.chromeLogin ?? chromeLogin;
+  const autoLoginGapMs = options.autoLoginGapMs ?? AUTO_LOGIN_GAP_MS;
+  /** When the app last signed in on its own to each site. */
+  const autoLoginAt = new Map<string, number>();
+  /** Sites being signed in to right now. */
+  const signingIn = new Set<string>();
+
+  /** Signs in to a site with its saved username and password; logs the outcome, never the password. */
+  const signIn = async (siteId: string, how: 'auto' | 'test'): Promise<SiteLoginResult> => {
+    const site = findSite(siteId, store.getState().settings.qa);
+    const login = siteLogins.get(siteId);
+    if (!site || !login) return { ok: false, reason: 'unavailable' };
+    signingIn.add(siteId);
+    try {
+      const result = await signInChrome(site.url, login.username, login.password);
+      if (result.ok) log.info('site.login', { site: siteId, how, state: result.state });
+      else log.warn('site.login', { site: siteId, how, reason: result.reason, detail: result.detail });
+      return result;
+    } finally {
+      signingIn.delete(siteId);
+    }
+  };
+
+  const canAutoLogin = (site: string): boolean =>
+    !signingIn.has(site) && siteLogins.has(site) && Date.now() - (autoLoginAt.get(site) ?? -Infinity) >= autoLoginGapMs;
+
+  /**
+   * The session expired with runs waiting: the site pauses while the app signs in, and goes on by
+   * itself if it worked. If not, it stays paused saying why, as before there were saved sign-ins.
+   */
+  const autoLogin = (site: string, lastSummary: string): void => {
+    const en = store.getState().settings.language === 'en';
+    const name = findSite(site, store.getState().settings.qa)?.name ?? site;
+    const signingText = en ? `The ${name} session expired: signing in with the saved username…` : `La sesión de ${name} expiró: iniciando sesión con el usuario guardado…`;
+    autoLoginAt.set(site, Date.now());
+    store.setLanePaused(site, signingText);
+    log.info('queue.pause', { site, reason: 'signing in' });
+    void signIn(site, 'auto').then((result) => {
+      // The QA may have resumed or changed the pause meanwhile: then it is theirs.
+      if (store.getState().queue.paused[site] !== signingText) return;
+      if (result.ok) {
+        store.setLanePaused(site, null);
+        resumedAt.set(site, Date.now());
+        log.info('queue.resume', { site, reason: 'signed in' });
+        pump();
+        return;
+      }
+      const lang = store.getState().settings.language;
+      const why = lang === 'en'
+        ? `The ${name} session expired and the app could not sign in: ${loginFailureText(result, lang)} Sign in by hand in the Chrome Claude uses, then Resume. Last run: ${lastSummary}`
+        : `La sesión de ${name} expiró y la app no pudo iniciar sesión: ${loginFailureText(result, lang)} Inicia sesión a mano en el Chrome que usa Claude y pulsa Reanudar. La última: ${lastSummary}`;
+      store.setLanePaused(site, why.slice(0, 500));
+    });
+  };
   /** Two runs in a row BLOCKED by the environment on a site pause its queue. */
   const PAUSE_AFTER_BLOCKS = 2;
 
@@ -979,7 +1047,9 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
       log.info('queue.retry', { target: a.target, site, reason: 'BLOCKED by the environment' });
     }
     const waiting = new Set(store.getState().queue.items.map((q) => q.site));
-    if (expired && waiting.has(site) && queue.paused[site] === undefined) {
+    if (expired && waiting.has(site) && queue.paused[site] === undefined && canAutoLogin(site)) {
+      autoLogin(site, a.summary);
+    } else if (expired && waiting.has(site) && queue.paused[site] === undefined) {
       const where = settings.qa.sites.find((s) => s.id === site);
       const name = where?.name ?? site;
       const url = where?.url ?? '';
@@ -1140,6 +1210,43 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     const { direction } = z.object({ direction: z.enum(['up', 'down']) }).parse(req.body);
     if (!store.moveQueued(String(req.params.id), direction)) throw new HttpError(404, 'That run is no longer queued');
     res.json(fullState());
+  });
+
+  // Saved sign-ins: the password goes in, never out.
+  const siteParam = (id: unknown): string => {
+    const site = findSite(id, store.getState().settings.qa);
+    if (!site) throw new HttpError(404, 'That site does not exist');
+    return site.id;
+  };
+  const loginList = (): SiteLoginList => {
+    const ids = new Set(store.getState().settings.qa.sites.map((s) => s.id));
+    return { available: siteLogins.available, logins: siteLogins.list().filter((l) => ids.has(l.site)) };
+  };
+  api.get('/site-logins', (_req, res) => {
+    res.json(loginList());
+  });
+  api.put('/site-logins/:site', (req, res) => {
+    const site = siteParam(req.params.site);
+    const { username, password } = z
+      .object({ username: z.string().trim().min(1, 'The username is missing').max(200), password: z.string().max(500).optional() })
+      .parse(req.body);
+    if (!siteLogins.available) throw new HttpError(409, 'Saving passwords only works in the desktop app (it encrypts them with the macOS Keychain)');
+    if (!password && !siteLogins.list().some((l) => l.site === site)) throw new HttpError(400, 'The password is missing');
+    siteLogins.save(site, username, password || undefined);
+    log.info('site.login.saved', { site });
+    res.json(loginList());
+  });
+  api.delete('/site-logins/:site', (req, res) => {
+    const site = String(req.params.site);
+    if (siteLogins.remove(site)) log.info('site.login.removed', { site });
+    res.json(loginList());
+  });
+  /** Tries the saved sign-in now, in a new Chrome tab; refused while a run uses that site. */
+  api.post('/site-logins/:site/test', async (req, res) => {
+    const site = siteParam(req.params.site);
+    if (!siteLogins.get(site)) throw new HttpError(404, 'This site has no saved sign-in');
+    if (laneBusy(site) || signingIn.has(site)) throw new HttpError(409, 'A run is using this site right now: try when it finishes');
+    res.json(await signIn(site, 'test'));
   });
 
   /** Lets a stopped lane go on (after fixing what kept Claude from starting). */

@@ -4,6 +4,7 @@ import { parseJiraBoardUrl } from '../../shared/jiraBoard';
 import { BackupsCard } from './BackupsCard';
 import { WorkReportCard } from './WorkReportCard';
 import { QaSitesCard } from './QaSitesCard';
+import { SiteLoginsCard } from './SiteLoginsCard';
 import { ProfileCard } from './ProfileCard';
 import { SetupCard } from './SetupCard';
 import { UpdatesCard } from './UpdatesCard';
@@ -234,6 +235,7 @@ export function SettingsView({ state, jiraLoading, onSaveSettings, onSaveJira, o
           </div>
         </div>
         <QaSitesCard settings={settings} onSave={onSaveSettings} />
+        <SiteLoginsCard sites={settings.qa.sites} onNotice={onNotice} onError={onError} />
         </div>
 
         <div>
