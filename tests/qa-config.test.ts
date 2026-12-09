@@ -72,7 +72,8 @@ describe('Configurable sites and skills', () => {
     const { status, body } = await srv.call('POST', '/api/orchestrator/AVM-300', {});
     expect(status).toBe(200);
     expect(body).toMatchObject({ target: 'AVM-300', env: 'UAT' });
-    expect(prompts[0]).toMatch(/^\/team:validate AVM-300/);
+    // The site the status maps to goes in the prompt, so a site that moves only needs its URL changed in Settings.
+    expect(prompts[0]).toMatch(/^\/team:validate AVM-300 -- SITE: UAT \(https:\/\/uat\.example\.com\/app\)\. Open every page on this URL/);
     // "On Staging" is no longer a ready status: no site uses it.
     const refused = await srv.call('POST', '/api/orchestrator/AVM-102', {});
     expect(refused.status).toBe(409);
@@ -86,7 +87,7 @@ describe('Configurable sites and skills', () => {
     const ok = await srv.call('POST', '/api/regression', { run: 'https://app.tests.example.com/projects/x/runs/1' });
     expect(ok.status).toBe(200);
     expect(ok.body.env).toBe('UAT');
-    expect(prompts[0]).toMatch(/^\/team:regression https:\/\/app\.tests\.example\.com\/projects\/x\/runs\/1/);
+    expect(prompts[0]).toMatch(/^\/team:regression https:\/\/app\.tests\.example\.com\/projects\/x\/runs\/1 -- SITE: UAT \(https:\/\/uat\.example\.com\/app\)\. Open every page on this URL/);
     expect((await srv.call('POST', '/api/regression', { run: 'https://app.testomat.io/projects/x/runs/1' })).status).toBe(400);
   });
 

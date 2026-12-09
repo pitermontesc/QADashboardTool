@@ -63,7 +63,7 @@ describe('An expired sign-in session', () => {
       await finish('AVM-1', 'BLOCKED', 'La sesion SSO de qa.alpinevm.com expiro y la corrida no tiene credenciales.');
 
       const { queue } = await state();
-      expect(queue.paused.qa).toMatch(/^La sesión de QA expiró en Chrome .*Inicia sesión en https:\/\/qa\.alpinevm\.com .*pulsa Reanudar/);
+      expect(queue.paused.qa).toMatch(/^La sesión de QA expiró en Chrome .*Inicia sesión en https:\/\/test\.alpinedatasolutions\.com .*pulsa Reanudar/);
       expect(await inProgress()).toEqual([]);
       expect(await queued()).toEqual(['AVM-1', 'AVM-2', 'AVM-3']);
       expect(queue.items[0].retries).toBe(0);

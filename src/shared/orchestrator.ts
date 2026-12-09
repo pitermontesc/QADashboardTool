@@ -8,7 +8,7 @@ import type { QaConfig, QaSite } from './types.js';
 export function defaultQaConfig(): QaConfig {
   return {
     sites: [
-      { id: 'qa', name: 'QA', url: 'https://qa.alpinevm.com', env: 'QA', jiraStatus: 'On QA' },
+      { id: 'qa', name: 'QA', url: 'https://test.alpinedatasolutions.com', env: 'QA', jiraStatus: 'On QA' },
       { id: 'stg', name: 'STG', url: 'https://staging.alpinevm.com', env: 'STG', jiraStatus: 'On Staging' },
     ],
     regressionSiteId: 'stg',
@@ -77,6 +77,28 @@ export const ORCHESTRATOR_FULL_COVERAGE =
   ' A6 automation TC author (drafts in the run folder when a write needs approval) and A7 bug reporter for every FAIL.' +
   ' On an L ticket, run the tier with the most coverage. Do not merge or skip an agent to save time; if one cannot run,' +
   ' mark it blocked in run.json with the reason and say it in the report.';
+
+/**
+ * Tells the skill which URL to test. The skills name their own hosts (qa.alpinevm.com…); the site
+ * configured in Settings wins, so a site that moves only needs its URL changed there.
+ */
+export const SITE_URL_RULE = 'Open every page on this URL, even where the skill names another host for this environment.';
+
+const siteClause = (site: QaSite): string => ` -- SITE: ${site.name} (${site.url}). ${SITE_URL_RULE}`;
+
+/** What Claude receives for the orchestrator, before the run folder instructions. Shared so the buttons' tooltips show it. */
+export const orchestratorCommand = (key: string, site: QaSite, qa: QaConfig, fullCoverage = false): string =>
+  `${qa.skills.orchestrator} ${key}${fullCoverage ? ORCHESTRATOR_FULL_COVERAGE : ''}${siteClause(site)}`;
+
+/** What Claude receives for the regression, before the run folder instructions. Shared so the dialog previews it. */
+export function regressionCommand(run: string, qa: QaConfig, dryRun = false): string {
+  const site = findSite(qa.regressionSiteId, qa);
+  return `${run ? `${qa.skills.regression} ${run}` : qa.skills.regression}${dryRun ? REGRESSION_DRY_RUN : ''}${site ? siteClause(site) : ''}`;
+}
+
+/** What Claude receives for the smoke test on a site, before the run folder instructions. */
+export const smokeCommand = (site: QaSite, qa: QaConfig): string =>
+  `${qa.skills.smoke} run smoke on ${site.name} (${site.url}) -- ${SITE_URL_RULE}`;
 
 /** Suites the regression runner is offered for. */
 export const isRegressionType = (name: string): boolean => /regres/i.test(name);

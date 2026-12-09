@@ -12,7 +12,7 @@ interface QaSitesCardProps {
 const TEXT = {
   es: {
     title: 'Sitios y skills',
-    hint: 'Dónde se prueba y con qué skills de Claude Code. El smoke ofrece un botón por sitio; un ticket se valida con el orquestador en el sitio cuyo estado de Jira tiene.',
+    hint: 'Dónde se prueba y con qué skills de Claude Code. El smoke ofrece un botón por sitio; un ticket se valida con el orquestador en el sitio cuyo estado de Jira tiene. Claude abre la URL de aquí en el smoke, el orquestador y la regresión, aunque el skill nombre otra: si un sitio se muda, cambia solo su URL.',
     sites: 'Sitios', id: 'Id', name: 'Nombre', url: 'URL', env: 'Ambiente', jiraStatus: 'Estado de Jira',
     jiraStatusPh: 'p. ej. On QA (vacío: ninguno)', remove: 'Quitar', addSite: 'Agregar sitio',
     regressionSite: 'La regresión corre en', skills: 'Skills de Claude Code',
@@ -23,7 +23,7 @@ const TEXT = {
   },
   en: {
     title: 'Sites & skills',
-    hint: 'Where you test and with which Claude Code skills. The smoke test gets one button per site; a ticket is validated by the orchestrator on the site that matches its Jira status.',
+    hint: 'Where you test and with which Claude Code skills. The smoke test gets one button per site; a ticket is validated by the orchestrator on the site that matches its Jira status. Claude opens the URL set here in the smoke test, the orchestrator and the regression, even where the skill names another: if a site moves, change only its URL.',
     sites: 'Sites', id: 'Id', name: 'Name', url: 'URL', env: 'Environment', jiraStatus: 'Jira status',
     jiraStatusPh: 'e.g. On QA (empty: none)', remove: 'Remove', addSite: 'Add site',
     regressionSite: 'Regression runs on', skills: 'Claude Code skills',

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { REGRESSION_DRY_RUN, isTestRunRef } from '../../shared/orchestrator';
+import { isTestRunRef, regressionCommand } from '../../shared/orchestrator';
 import type { QaConfig } from '../../shared/types';
 import { Icon } from './icons';
 import { useModalDialog } from './ui';
@@ -92,7 +92,7 @@ export function RegressionDialog({ qa, onLaunch, onClose }: RegressionDialogProp
         </label>
 
         <p className="hint cmd-preview">
-          <code>{`${value ? `${qa.skills.regression} ${value}` : qa.skills.regression}${dryRun ? REGRESSION_DRY_RUN : ''}`}</code>
+          <code>{regressionCommand(value, qa, dryRun)}</code>
         </p>
 
         <div className="actions">

@@ -19,7 +19,7 @@ For another team member to use QA Dashboard and the AVM QA skills with their own
 
 - [ ] **App.** Open the `.dmg` for your Mac (`arm64` for Apple Silicon, `x64` for Intel), drag **QA Dashboard** to **Applications** and open it. It is not signed, so the first time macOS blocks it: in **System Settings → Privacy & Security**, click **Open Anyway**.
 - [ ] **Claude Code.** Install it, run `claude` once in Terminal and sign in with your account. Runs use **your** plan.
-- [ ] **Chrome and Claude in Chrome.** Install the extension, connect it to your Claude account and sign in with **your user** on `qa.alpinevm.com`, `staging.alpinevm.com` and `app.testomat.io`. Without this, runs end in BLOCKED.
+- [ ] **Chrome and Claude in Chrome.** Install the extension, connect it to your Claude account and sign in with **your user** on the sites in **Types & settings → Sites & skills** (by default `test.alpinedatasolutions.com` for QA and `staging.alpinevm.com` for STG) and on `app.testomat.io`. Without this, runs end in BLOCKED.
 - [ ] **Skills.** Install the `avm-qa-skills` plugin from the organization library in one of these ways:
   - on claude.ai: <https://claude.ai/customize/plugins/plugin_01W7CGiL5o3doWhowWcddeqT>;
   - in Claude Code: add the organization library under `/plugin` → **Marketplaces** and run `/plugin install avm-qa-skills@claudeai-organization-library`.

@@ -5,7 +5,7 @@ import {
   bugKeysByRun, countedRuns, buildBuckets, countByTicket, countByType, filterByPeriod, lastRunByType, sortRuns, summarize,
   type Bucket, type Period, type ResultCounts,
 } from '../../shared/stats';
-import { ORCHESTRATOR_FULL_COVERAGE, canOrchestrate, isRegressionType, isSmokeType, siteForStatus } from '../../shared/orchestrator';
+import { canOrchestrate, orchestratorCommand, isRegressionType, isSmokeType, siteForStatus } from '../../shared/orchestrator';
 import { claimFor, claimText, ownLastValidation } from '../../shared/claims';
 import { RESULTS, type AppState, type Automation, type JiraTicket, type QueueItem, type TicketClaim } from '../../shared/types';
 import { queuePosition, queuedOf, ticketsToValidate } from '../../shared/queue';
@@ -367,6 +367,9 @@ function JiraTickets({
               setArmed(null);
               onOrchestrate(ticket, full || undefined);
             };
+            // The buttons only show for a ready ticket that is neither running nor queued, so the site is known.
+            const command = (full: boolean): string =>
+              site ? orchestratorCommand(ticket.key, site, qa, full) : `${qa.skills.orchestrator} ${ticket.key}`;
             return (
               <div key={ticket.key} className={`tk${ready || active ? ' has-run' : ''}${active ? ' is-running' : ''}`}>
                 <button
@@ -423,7 +426,7 @@ function JiraTickets({
                       className={`tk-run${armed === ticket.key ? ' armed' : ''}`}
                       onClick={() => launch(false)}
                       disabled={launching !== null}
-                      title={t.orchestratorTitle(`${qa.skills.orchestrator} ${ticket.key}`)}
+                      title={t.orchestratorTitle(command(false))}
                     >
                       <Icon name="play" size={13} />
                       <span className="tk-run-label">{launching === ticket.key ? t.openingTerminal : armed === ticket.key ? t.runAnyway : t.runOrchestrator}</span>
@@ -433,7 +436,7 @@ function JiraTickets({
                       onClick={() => launch(true)}
                       disabled={launching !== null}
                       aria-label={t.fullCoverageLabel(ticket.key)}
-                      title={t.fullCoverageTitle(`${qa.skills.orchestrator} ${ticket.key}${ORCHESTRATOR_FULL_COVERAGE}`)}
+                      title={t.fullCoverageTitle(command(true))}
                     >
                       {launching === `full:${ticket.key}` ? t.openingTerminal : armed === `full:${ticket.key}` ? t.runAnyway : t.fullCoverage}
                     </button>

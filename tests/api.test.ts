@@ -126,6 +126,10 @@ describe('API', () => {
 
 /** Command without the trailing instruction to report the result to the dashboard (Spanish, the default language). */
 const withoutReport = (prompt: string): string => prompt.replace(/ -- Corres sin supervision.*$/s, '');
+/** Every launch names the configured site and tells the skill to use its URL over the hosts the skill itself names. */
+const URL_RULE = 'Open every page on this URL, even where the skill names another host for this environment.';
+const ON_QA = ` -- SITE: QA (https://test.alpinedatasolutions.com). ${URL_RULE}`;
+const ON_STG = ` -- SITE: STG (https://staging.alpinevm.com). ${URL_RULE}`;
 
 describe('QA orchestrator', () => {
   const launched: string[] = [];
@@ -154,7 +158,7 @@ describe('QA orchestrator', () => {
     expect((await srv.call('POST', '/api/orchestrator/AVM-102', {})).status).toBe(409); // status "Test"
     expect((await srv.call('POST', '/api/orchestrator/AVM-999', {})).status).toBe(404);
     expect((await srv.call('POST', `/api/orchestrator/${encodeURIComponent("AVM-1'; rm -rf ~")}`, {})).status).toBe(400);
-    expect(launched.map(withoutReport)).toEqual(['/avm-qa-skills:avm-qa-orchestrator AVM-101']);
+    expect(launched.map(withoutReport)).toEqual([`/avm-qa-skills:avm-qa-orchestrator AVM-101${ON_QA}`]);
     expect(launched[0]).toContain('verdict (PASSED, PASSED W/F, FAILED o BLOCKED;');
     launched.length = 0;
   });
@@ -168,9 +172,9 @@ describe('QA orchestrator', () => {
     expect((await srv.call('POST', '/api/regression', { run: "#abc'; rm -rf ~" })).status).toBe(400);
     expect((await srv.call('POST', '/api/regression', { run: 'https://evil.example/runs/1' })).status).toBe(400);
     expect(launched.map(withoutReport)).toEqual([
-      '/avm-qa-skills:avm-regression-runner #b333fb92',
-      '/avm-qa-skills:avm-regression-runner https://app.testomat.io/projects/avm/runs/b333fb92',
-      '/avm-qa-skills:avm-regression-runner',
+      `/avm-qa-skills:avm-regression-runner #b333fb92${ON_STG}`,
+      `/avm-qa-skills:avm-regression-runner https://app.testomat.io/projects/avm/runs/b333fb92${ON_STG}`,
+      `/avm-qa-skills:avm-regression-runner${ON_STG}`,
     ]);
   });
 
@@ -181,8 +185,8 @@ describe('QA orchestrator', () => {
     expect((await srv.call('POST', '/api/smoke', {})).status).toBe(400);
     expect((await srv.call('POST', '/api/smoke', { site: 'prod' })).status).toBe(400);
     expect(launched.map(withoutReport)).toEqual([
-      '/avm-qa-skills:avm-smoke-tester run smoke on QA (https://qa.alpinevm.com)',
-      '/avm-qa-skills:avm-smoke-tester run smoke on STG (https://staging.alpinevm.com)',
+      `/avm-qa-skills:avm-smoke-tester run smoke on QA (https://test.alpinedatasolutions.com) -- ${URL_RULE}`,
+      `/avm-qa-skills:avm-smoke-tester run smoke on STG (https://staging.alpinevm.com) -- ${URL_RULE}`,
     ]);
   });
 
@@ -300,9 +304,12 @@ describe('QA orchestrator', () => {
 
   it('builds the Claude Code prompt with the skill', () => {
     const qa = defaultQaConfig();
-    expect(orchestratorPrompt('AVM-7057', qa)).toBe('/avm-qa-skills:avm-qa-orchestrator AVM-7057');
-    expect(() => orchestratorPrompt("x'y", qa)).toThrow();
-    expect(regressionPrompt('', qa)).toBe('/avm-qa-skills:avm-regression-runner');
+    const site = qa.sites[0]!;
+    expect(orchestratorPrompt('AVM-7057', site, qa)).toBe(`/avm-qa-skills:avm-qa-orchestrator AVM-7057${ON_QA}`);
+    expect(orchestratorPrompt('AVM-7057', site, qa, '', true)).toMatch(/^\/avm-qa-skills:avm-qa-orchestrator AVM-7057 -- FULL COVERAGE: .* -- SITE: QA \(https:\/\/test\.alpinedatasolutions\.com\)\. Open every page/);
+    expect(() => orchestratorPrompt("x'y", site, qa)).toThrow();
+    expect(regressionPrompt('', qa)).toBe(`/avm-qa-skills:avm-regression-runner${ON_STG}`);
+    expect(regressionPrompt('#b333fb92', qa, '', true)).toMatch(/^\/avm-qa-skills:avm-regression-runner #b333fb92 -- TEST MODE \(dry run\).* -- SITE: STG \(https:\/\/staging\.alpinevm\.com\)\. Open every page/);
     expect(() => regressionPrompt("#a b'c", qa)).toThrow();
   });
 });

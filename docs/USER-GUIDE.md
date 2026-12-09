@@ -243,7 +243,7 @@ Tickets in **On QA** or **On Staging** have two buttons below them: **▷ Run QA
 1. **Click "Run QA orchestrator"** on the ticket card. The app shows the notice **QA orchestrator running in the background for AVM-7057**.
 2. **The ticket card changes to "Running · validating · N min"** and the header shows **Running**. Click either one to see the progress live (see [Follow a run in progress](#follow-a-run-in-progress)).
 3. **The app assigns the ticket to you** in Jira before Claude starts (your click is the approval), and tells Claude who had it, so it can give it back at the end. If Jira cannot (for example, it is not connected), the run starts anyway and the assignment becomes the first step to publish.
-4. The orchestrator analyzes the ticket, runs the cases on the ticket's site (qa.alpinevm.com for On QA), writes the TCs in testomat.io and ends with a **PASSED / PASSED W/F / FAILED / BLOCKED** verdict. It does not write in Jira itself: in a run with no window, your organization's Jira connector asks for an approval nobody can give. It leaves ready the QA comment and every Jira step after it: the transition for the verdict, giving the ticket back, and the `[TC]` board items. You publish them with one click from the report (see **QA comment for Jira** below).
+4. The orchestrator analyzes the ticket, runs the cases on the ticket's site (the QA URL in **Types & settings → Sites & skills** for On QA, by default test.alpinedatasolutions.com), writes the TCs in testomat.io and ends with a **PASSED / PASSED W/F / FAILED / BLOCKED** verdict. It does not write in Jira itself: in a run with no window, your organization's Jira connector asks for an approval nobody can give. It leaves ready the QA comment and every Jira step after it: the transition for the verdict, giving the ticket back, and the `[TC]` board items. You publish them with one click from the report (see **QA comment for Jira** below).
 5. **The result is logged in Runs automatically**: when you launch it, an "In progress" run for the ticket appears and, when the orchestrator finishes, it is completed with its verdict (see [Automated QA runs](#automated-qa-runs-in-runs-and-on-the-dashboard)).
 
 Requirements and limits:
@@ -323,7 +323,7 @@ Types marked with ★ are highlighted on the dashboard with their latest run (se
 
 ### Run the smoke test with Claude Code
 
-The dashboard's **★ Smoke** card has two buttons, one per site: **▷ Smoke on QA** (qa.alpinevm.com) and **▷ Smoke on STG** (staging.alpinevm.com). Both launch the Claude Code `/avm-qa-skills:avm-smoke-tester` skill, the quick post-deploy smoke test:
+The dashboard's **★ Smoke** card has two buttons, one per site: **▷ Smoke on QA** (test.alpinedatasolutions.com) and **▷ Smoke on STG** (staging.alpinevm.com). Both launch the Claude Code `/avm-qa-skills:avm-smoke-tester` skill, the quick post-deploy smoke test:
 
 1. **Click the button for the site you want to test.** No other input is needed. The app shows the notice **Smoke on QA running in the background** and the button changes to **Running · QA · N min**.
 2. The smoke test walks the happy path of login, navigation, Work Orders, Reports, the Mass Upload/Update wizards, Purchase Orders, Vendors/Customers and Admin, without creating data. It ends with a **GO**, **GO W/C** (GO WITH CAVEATS: nothing failed, but warnings or skipped areas need a look before the release) or **NO-GO** verdict and a markdown summary; you decide where to post it.
@@ -536,6 +536,7 @@ Add the environments you test on and remove the ones you do not use with the ×.
 **Sites & skills.** Where you test and with which Claude Code skills; none of this is hard-coded:
 
 - **Sites**: each one with a short id (`qa`, `stg`…), name, URL, environment and the **Jira status** whose tickets are tested there. The Smoke card shows one button per site, and the orchestrator is offered only on tickets whose status matches a site's (by default, On QA → QA and On Staging → STG); the run takes that site's environment. To leave a site without the orchestrator, leave its Jira status empty. **If a status is renamed in Jira**, change it here too: the orchestrator buttons, **Validate all**, the queue and the status colors follow these names.
+- **If a site moves** (for example, QA is now `test.alpinedatasolutions.com`), change only its **URL** and save. Every run tells the skill its site's URL and to open that URL even where the skill names another host, so the smoke test, the orchestrator and the regression all go to the new address. Sign in there in the Chrome Claude uses before the first run, or it ends in BLOCKED with an expired session.
 - **Regression runs on**: the regression site (by default, STG).
 - **Test run domains**: where regression links can come from (by default, `testomat.io`).
 - **Claude Code skills**: the commands for the orchestrator, the smoke test and the regression.

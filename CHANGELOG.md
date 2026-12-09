@@ -2,6 +2,12 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.26.1] - 2026-12-09
+
+### Changed
+- **Sites that move only need their URL changed.** The URL of each site in **Types & settings → Sites & skills** used to reach only the smoke test: the orchestrator and the regression went to the host written in the skill (qa.alpinevm.com, staging.alpinevm.com), whatever the settings said. Now every run tells Claude its site and URL (`-- SITE: QA (https://…)`) and to open that URL even where the skill names another host. The tooltips of the orchestrator buttons and the regression dialog show it.
+- **QA's default URL is `https://test.alpinedatasolutions.com`.** It applies to new installs and to **Restore defaults**; a site you already saved keeps its URL, so change it in **Sites & skills** if yours still says qa.alpinevm.com.
+
 ## [1.26.0] - 2026-12-09
 
 ### Added

@@ -774,7 +774,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     const title = automationTitle('orchestrator', key, lang(), ticket.summary);
     return {
       input: { kind: 'orchestrator', target: key, env: site.env, title, site: site.id, ticketType: ticket.type, fullCoverage },
-      prompt: (extra) => orchestratorPrompt(key, qa, extra, fullCoverage),
+      prompt: (extra) => orchestratorPrompt(key, site, qa, extra, fullCoverage),
     };
   };
 
