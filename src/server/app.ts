@@ -1,9 +1,11 @@
 import { existsSync } from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import express, { type ErrorRequestHandler, type Express, type RequestHandler } from 'express';
 import { ZodError, z } from 'zod';
 import { HttpError } from './errors.js';
 import { translateError } from './i18n.js';
+import { LANGUAGES } from '../shared/types.js';
 import type { Automation, AutomationDetails, AutomationKind, JiraStep, Lang, QueueItem, ReleaseInfo, TeamMember, TeamState, TeamView, UpdateState } from '../shared/types.js';
 import { SKILL_KINDS, checkSkill, launchBlocker, probeSetup, profileFacts, readyFacts, setupState, skillOf, type SetupFacts, type SetupProbe, type SkillRename } from './setup.js';
 import { assignIssue, createIssue, fetchAssignee, fetchJiraMyself, fetchJiraTickets, isLinkedTo, linkIssues, postJiraComment, searchJiraUsers, setDescription, transitionIssue } from './jira.js';
@@ -23,12 +25,16 @@ import { VERDICTS_BY_KIND, automationTitle, handOffTcItems, jiraInstruction, rep
 import {
   automationResultSchema, backupSchema, type AutomationResult, jiraConfigSchema, reportBugsEditSchema, reportTranslationSchema, runInputSchema, settingsSchema,
 } from './schemas.js';
+import { REPORT_SPANS, buildWorkReport, isEmptyReport, periodFileName, periodName, reportPeriod, workReportHtml, workReportText, type ReportPeriod, type WorkReport } from '../shared/workReport.js';
+import { listSavedReports, saveFinishedReports } from './workReports.js';
 import type { AppLog } from './log.js';
 import type { Store } from './store.js';
 
 export interface AppOptions {
   /** Folder with the built UI; if omitted, only the API is served. */
   clientDir?: string;
+  /** When the first check for a finished week or month runs (default 20 s after start). */
+  firstReportSaveMs?: number;
   /** Injectable to test the Jira integration without network access. */
   fetchImpl?: typeof fetch;
   /** Injectable to test the QA skills without running Claude Code. */
@@ -76,6 +82,9 @@ const TEAM_HEARTBEAT_MS = 60 * 60_000;
 
 /** How often GitHub is asked for a newer version. */
 const UPDATE_CHECK_MS = 6 * 60 * 60_000;
+
+/** How often the app checks whether a week or a month ended, to keep its work report. */
+const REPORT_SAVE_MS = 6 * 60 * 60_000;
 
 /** How often runs left by an earlier session are checked. */
 const ORPHAN_CHECK_MS = 30_000;
@@ -569,6 +578,63 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   /** Automatic copies of the data file (one a day, and before every import or restore). */
   api.get('/backups', (_req, res) => {
     res.json({ dir: shown(store.backupsDir), items: store.listBackups() });
+  });
+
+  /** Work reports: what this QA tested in a week or a month, built from the runs and their QA reports. */
+  const reportsDir = path.join(path.dirname(store.file), 'reports');
+  const workReportFor = (period: ReportPeriod): WorkReport => {
+    const { runs, automations, settings } = store.getState();
+    return buildWorkReport(
+      {
+        runs, automations, types: settings.types,
+        ticketTitles: new Map(store.getJiraState().tickets.map((t) => [t.key, t.summary])),
+        who: readQaProfile(profileFile).tester?.name || store.getTeamConfig().name,
+        appVersion: version,
+      },
+      period,
+    );
+  };
+  const reportHtml = (report: WorkReport, l: Lang): string => workReportHtml(report, l, store.getState().settings.ticketBase);
+
+  /** Keeps last week's and last month's reports in the reports folder, once each, if anything was tested. */
+  const saveReports = (): void => {
+    try {
+      const saved = saveFinishedReports(reportsDir, workReportFor, (report) => reportHtml(report, lang()));
+      if (saved.length > 0) log.info('reports.saved', { files: saved.join(', ') });
+    } catch (err) {
+      log.error('reports.save-failed', err);
+    }
+  };
+  if (!options.demo) {
+    setTimeout(saveReports, options.firstReportSaveMs ?? 20_000).unref();
+    setInterval(saveReports, REPORT_SAVE_MS).unref();
+  }
+
+  const reportQuery = z.object({
+    span: z.enum(REPORT_SPANS),
+    back: z.coerce.number().int().min(0).max(120).default(0),
+    lang: z.enum(LANGUAGES).optional(),
+  });
+
+  /** The report of a week or a month (`back` periods ago), as an HTML file and as a short text for a channel. */
+  api.get('/work-report', (req, res) => {
+    const query = reportQuery.parse(req.query);
+    const l = query.lang ?? lang();
+    const report = workReportFor(reportPeriod(query.span, new Date(), query.back));
+    res.json({
+      name: `${periodFileName(report.period)}.html`,
+      period: report.period,
+      label: periodName(report.period, l),
+      empty: isEmptyReport(report),
+      counts: { tickets: report.tickets.length, smokes: report.smokes.length, regressions: report.regressions.length, bugs: report.summary.bugs, runs: report.summary.executions },
+      html: reportHtml(report, l),
+      text: workReportText(report, l),
+    });
+  });
+
+  /** The reports the app saved on its own. */
+  api.get('/work-reports', (_req, res) => {
+    res.json({ dir: shown(reportsDir), items: listSavedReports(reportsDir).slice(0, 12) });
   });
 
   /** A copy of the data as it is now. */

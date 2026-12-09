@@ -2,6 +2,15 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.26.0] - 2026-12-09
+
+### Added
+- **Work report.** A record of what you tested in a week or a month, in **Types & settings → Work report**. Pick this week, last week, this month or last month, and Spanish or English:
+  - **Save report (HTML)** saves a standalone file: the summary (runs, cases, pass rate, bugs, time), each validated ticket once with its final verdict and its retests, smoke tests, regressions, reported bugs and the runs logged by hand. It needs no internet and prints cleanly to PDF.
+  - **Copy summary for Slack** copies the headline numbers, the tickets with their verdicts and the bugs, ready to paste in the team channel.
+  - **Automatic copies:** when a week or a month ends, the app saves its report once in the `reports` folder next to the data file, if anything was tested in it, and never rewrites it.
+  - Runs in test mode stay out, and a bug with the same Jira key in several reports counts once, as on the dashboard.
+
 ## [1.25.1] - 2026-12-02
 
 ### Fixed

@@ -165,6 +165,8 @@ tests/       Statistics, API (real server on a temporary port) and UI (jsdom)
 | POST | `/api/import` | Replaces the data with a backup (and the QA reports, if the backup has them). A copy of the current data is kept first; 409 while a run is in progress or queued |
 | GET / POST | `/api/backups` | Lists the automatic copies of the data (`{dir, items}`, newest first; `dir` shows the home folder as `~`), or takes one now |
 | POST | `/api/backups/:name/restore` | Restores the runs, reports and settings of a copy (the Jira connection is kept); a copy of the current data is kept first; 409 while a run is in progress or queued |
+| GET | `/api/work-report` | The work report of a week or a month: `?span=week\|month&back=N` (0 = this one, 1 = the one before…) `&lang=es\|en`; returns `{name, period, label, empty, counts, html, text}`: the standalone HTML file and the short text for a channel |
+| GET | `/api/work-reports` | The work reports the app saved on its own when a week or a month ended (`{dir, items}`, newest first) |
 | GET | `/api/log` | The last 300 lines of the app log (`{file, lines}`) |
 | POST | `/api/setup/check` | Checks the Mac again (Claude Code, its sign-in, the configured skills, Claude in Chrome, the QA profile, Jira) and returns the state |
 | POST | `/api/updates/check` | Asks GitHub for the latest release now and returns the state (`update`: `{current, arch, latest, available, checkedAt, error}`) |

@@ -2,6 +2,7 @@ import { useMemo, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { DEFAULT_JQL, colorForIndex } from '../../shared/defaults';
 import { parseJiraBoardUrl } from '../../shared/jiraBoard';
 import { BackupsCard } from './BackupsCard';
+import { WorkReportCard } from './WorkReportCard';
 import { QaSitesCard } from './QaSitesCard';
 import { ProfileCard } from './ProfileCard';
 import { SetupCard } from './SetupCard';
@@ -371,6 +372,8 @@ export function SettingsView({ state, jiraLoading, onSaveSettings, onSaveJira, o
               />
             </label>
           </div>
+
+          <WorkReportCard onNotice={onNotice} onError={onError} />
 
           <div className="card">
             <h3>{t.backup}</h3>

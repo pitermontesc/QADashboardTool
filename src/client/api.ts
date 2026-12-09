@@ -1,6 +1,7 @@
 import type {
   ActivityItem, AppState, AssistantReply, AssistantTurn, Automation, Backup, BackupList, JiraConfigInput, JiraState, Lang, QaPerson, QaProfile, QueueItem, TeamView, ReportBugEdit, SetupState, Settings, TestRun, TestRunInput,
 } from '../shared/types';
+import type { ReportSpan, SavedReportList, WorkReportFile } from '../shared/workReport';
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
@@ -38,6 +39,9 @@ export const api = {
   importBackup: (backup: Backup) => request<AppState>('POST', '/api/import', backup),
   listBackups: () => request<BackupList>('GET', '/api/backups'),
   backupNow: () => request<BackupList>('POST', '/api/backups', {}),
+  workReport: (span: ReportSpan, back: number, lang: Lang) =>
+    request<WorkReportFile>('GET', `/api/work-report?span=${span}&back=${back}&lang=${lang}`),
+  savedReports: () => request<SavedReportList>('GET', '/api/work-reports'),
   restoreBackup: (name: string) => request<AppState>('POST', `/api/backups/${encodeURIComponent(name)}/restore`, {}),
   getLog: () => request<{ file: string; lines: string[] }>('GET', '/api/log'),
   saveJiraConfig: (config: JiraConfigInput) => request<JiraState>('PUT', '/api/jira/config', config),

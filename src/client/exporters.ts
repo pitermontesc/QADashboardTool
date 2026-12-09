@@ -3,7 +3,7 @@ import { toYmd } from '../shared/dates';
 import { sortRuns } from '../shared/stats';
 import type { AppState, Backup } from '../shared/types';
 
-function download(name: string, text: string, mime: string): void {
+export function download(name: string, text: string, mime: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: mime }));
   const link = document.createElement('a');
   link.href = url;

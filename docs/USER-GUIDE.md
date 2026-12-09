@@ -30,6 +30,7 @@ The UI can be switched between English and Spanish (see [Language: English or Sp
 7. [Search, edit, duplicate and delete runs](#7-search-edit-duplicate-and-delete-runs)
 8. [Customize test types and environments](#8-customize-test-types-and-environments)
 9. [Backup and export](#9-backup-and-export)
+   - [Work report](#work-report)
    - [Update the app](#update-the-app)
 10. [Keyboard shortcuts](#10-keyboard-shortcuts)
 11. [Troubleshooting](#11-troubleshooting)
@@ -554,6 +555,25 @@ Changes are saved together with **Save sites & skills**; **Restore defaults** br
 | **Export backup (JSON)** | Saves a file (the app asks you where) with your runs, Claude's QA reports, types, environments and ticket link. It does not include the Jira connection or the token. |
 | **Export CSV** | Saves the runs as a table to open in Excel or Google Sheets. |
 | **Import backup** | Loads a JSON backup. It **replaces** the current runs and settings, and the QA reports if the backup has them (backups from before v1.14.0 do not, and keep the current reports). The app keeps an automatic copy of what it replaces first (see below). |
+
+### Work report
+
+A record of what you tested in a week or a month, to keep and to share (for example, a monthly update in the team channel). It is in **Types & settings → Work report**:
+
+1. Pick the period: **This week**, **Last week**, **This month** or **Last month** (weeks run Monday to Sunday). The card shows what the period has: tickets, smoke tests, regressions, bugs and runs.
+2. Pick the report language: **Español** or **English**. It starts in the app language.
+3. **Save report (HTML)** saves a file (the app asks you where), such as `qa-report-2026-11.html`. It opens in any browser, with no internet and nothing to install, and prints cleanly to PDF from the browser.
+4. **Copy summary for Slack** copies a short text to paste in the channel: the headline numbers, each ticket with its final verdict, and the bugs with a Jira key.
+
+What the report has:
+
+- **Summary:** runs, cases, pass rate, bugs and testing time, counted like the dashboard: runs in test mode stay out, and a bug with the same Jira key in several reports counts once.
+- **Validated tickets:** each ticket the orchestrator validated, **once**, with its final verdict. After a retest it also shows every verdict in order (for example, FAILED → PASSED). Tickets run with **Full** say so.
+- **Smoke tests** and **regressions:** date, site or test run, verdict, build and Pass / Fail / Blocked.
+- **Reported bugs:** from the QA reports, with their Jira key, severity and where they were found.
+- **Other logged runs:** the runs you logged by hand, by test type.
+
+**Automatic copies.** When a week or a month ends, the next time the app is open it saves that period's report on its own, in the **reports** folder next to the data file (`~/Library/Application Support/QA Dashboard/reports/`). It saves each period once, in the app language, and only if you tested something in it. A file already there is never rewritten, so each report keeps what it said when its period closed. The card lists the last ones and shows the folder; **Help → Open the data folder** opens it in Finder.
 
 ### Automatic copies
 
