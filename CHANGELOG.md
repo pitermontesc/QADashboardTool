@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **Sign-in to the sites:** the column titles (Username, Password) line up with their fields; each row was its own grid, so the header spread its columns differently.
+
 ## [1.27.0] - 2026-12-09
 
 ### Added
