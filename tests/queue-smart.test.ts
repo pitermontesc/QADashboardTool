@@ -20,7 +20,7 @@ const qa = defaultQaConfig();
 const site = qa.sites[0]!;
 
 const ticket = (key: string, over: Partial<JiraTicket> = {}): JiraTicket => ({
-  key, summary: key, status: 'On QA', type: 'Story', priority: 'Medium', created: NOW - DAY, epic: '', blockedBy: [], ...over,
+  key, summary: key, status: 'On Develop', type: 'Story', priority: 'Medium', created: NOW - DAY, epic: '', blockedBy: [], ...over,
 });
 const candidate = (t: JiraTicket, over: Partial<TicketCandidate> = {}): TicketCandidate => ({
   ticket: t, site, last: null, claim: null, suggested: true, estimate: { minutes: 30, basis: 'kind' }, rank: effectiveRank(t, NOW), envBlocked: false, waitsFor: [], ...over,
@@ -127,9 +127,9 @@ describe('What a BLOCKED run says about the site', () => {
 
 describe('The queue reacts to how runs end', () => {
   const tickets: Array<[string, string, string]> = [
-    ['AVM-1', 'On QA', 'Highest'],
-    ['AVM-2', 'On QA', 'High'],
-    ['AVM-3', 'On QA', 'Medium'],
+    ['AVM-1', 'On Develop', 'Highest'],
+    ['AVM-2', 'On Develop', 'High'],
+    ['AVM-3', 'On Develop', 'Medium'],
     ['AVM-4', 'On Staging', 'Medium'],
   ];
   const jira: typeof fetch = async () =>

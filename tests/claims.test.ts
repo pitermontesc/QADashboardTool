@@ -25,7 +25,7 @@ import { startServer } from './helpers';
  *   on that site after it was queued.
  */
 
-const QA = DEFAULT_QA.sites[0]!; // QA, env QA, On QA
+const QA = DEFAULT_QA.sites[0]!; // QA, env QA, On Develop
 const STG = DEFAULT_QA.sites[1]!; // STG, env STG, On Staging
 const NOW = Date.parse('2026-11-27T15:00:00Z');
 const MIN = 60_000;
@@ -109,7 +109,7 @@ describe('What teammates are doing on tickets', () => {
 describe('"Validate all" with a team', () => {
   const ticket = (key: string, status: string) => ({ key, summary: key, status, type: 'Story', priority: 'Medium', created: NOW - 24 * 60 * MIN, epic: '', blockedBy: [] });
   const base = {
-    jira: { tickets: [ticket('AVM-1', 'On QA'), ticket('AVM-2', 'On QA'), ticket('AVM-3', 'On QA'), ticket('AVM-4', 'On Staging')] },
+    jira: { tickets: [ticket('AVM-1', 'On Develop'), ticket('AVM-2', 'On Develop'), ticket('AVM-3', 'On Develop'), ticket('AVM-4', 'On Staging')] },
     automations: [] as Automation[],
     queue: { items: [] as QueueItem[], paused: {}, skipped: [], finished: [] },
     settings: { qa: DEFAULT_QA },
@@ -171,7 +171,7 @@ describe('"Validate all" with a team', () => {
 describe('Claims through the team folder', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'qa-claims-'));
   const folder = path.join(root, 'QA Team');
-  const tickets: Array<[string, string]> = [['AVM-1', 'On QA'], ['AVM-2', 'On QA'], ['AVM-3', 'On QA'], ['AVM-4', 'On Staging']];
+  const tickets: Array<[string, string]> = [['AVM-1', 'On Develop'], ['AVM-2', 'On Develop'], ['AVM-3', 'On Develop'], ['AVM-4', 'On Staging']];
   const jira: typeof fetch = async () =>
     Response.json({ issues: tickets.map(([key, status]) => ({ key, fields: { summary: `Ticket ${key}`, status: { name: status }, issuetype: { name: 'Story' }, priority: { name: 'Medium' }, created: '2026-11-01T10:00:00.000-0500' } })) });
   let srv: Awaited<ReturnType<typeof startServer>>;

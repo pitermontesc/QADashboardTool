@@ -86,7 +86,7 @@ describe('API', () => {
       // Priority and creation date order the queue (v1.15.0); Jira writes the offset without a colon.
       // Its epic and what it "is blocked by" (v1.15.1): not what it blocks, nor other link types.
       {
-        key: 'AVM-101', summary: 'Work order totals', status: 'On QA', type: 'Story', priority: 'High', created: Date.parse('2026-11-10T09:00:00.000-05:00'),
+        key: 'AVM-101', summary: 'Work order totals', status: 'On Develop', type: 'Story', priority: 'High', created: Date.parse('2026-11-10T09:00:00.000-05:00'),
         epic: 'AVM-100', blockedBy: ['AVM-99'],
       },
       { key: 'AVM-102', summary: 'Vendor <import> & export', status: 'Test', type: 'Bug', priority: '', created: null, epic: '', blockedBy: [] },
@@ -153,7 +153,7 @@ describe('QA orchestrator', () => {
   // One run at a time per site: each test leaves nothing queued or running.
   afterEach(() => srv.reset());
 
-  it('only launches for loaded tickets in On QA or On Staging', async () => {
+  it('only launches for loaded tickets in On Develop or On Staging', async () => {
     expect(await srv.call('POST', '/api/orchestrator/AVM-101', {})).toMatchObject({ status: 200, body: { kind: 'orchestrator', target: 'AVM-101', env: 'QA' } });
     expect((await srv.call('POST', '/api/orchestrator/AVM-102', {})).status).toBe(409); // status "Test"
     expect((await srv.call('POST', '/api/orchestrator/AVM-999', {})).status).toBe(404);

@@ -248,7 +248,7 @@ describe('App', () => {
     await srv.call('POST', `/api/automation/${body.automations[0].id}/stop`, {});
   });
 
-  it('refreshes tickets on its own when the window regains focus and announces new ones in On QA', async () => {
+  it('refreshes tickets on its own when the window regains focus and announces new ones in On Develop', async () => {
     render(<App />);
     await screen.findByRole('button', { name: /^AVM-101/ });
     extraIssues.push({ key: 'AVM-103', summary: 'New for QA', status: 'On Staging' });

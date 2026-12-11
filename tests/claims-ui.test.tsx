@@ -17,10 +17,10 @@ import { startServer } from './helpers';
 const jira: typeof fetch = async () =>
   Response.json({
     issues: [
-      ['AVM-11', 'On QA'],
-      ['AVM-12', 'On QA'],
+      ['AVM-11', 'On Develop'],
+      ['AVM-12', 'On Develop'],
       ['AVM-13', 'On Staging'],
-      ['AVM-15', 'On QA'],
+      ['AVM-15', 'On Develop'],
     ].map(([key, status]) => ({
       key,
       fields: { summary: `Summary ${key}`, status: { name: status }, issuetype: { name: 'Story' }, priority: { name: 'Medium' }, created: '2026-11-01T10:00:00.000-0500' },

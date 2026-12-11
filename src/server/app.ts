@@ -20,7 +20,7 @@ import {
   type ClaudeHandle, type ClaudeLauncher, type ReportTranslator,
 } from './claudeRunner.js';
 import { ASSISTANT_SCHEMA, assistantContext, assistantPrompt, assistantSystem, parseAssistantReply, type AssistantRunner } from './assistant.js';
-import { findSite, isTicketKey, readyStatuses, siteForStatus } from '../shared/orchestrator.js';
+import { findSite, isTicketKey, readyStatuses, siteForStatus, TESTING_STATUS } from '../shared/orchestrator.js';
 import { isEnvironmentBlock, isSessionExpired, isUsageLimit, laneOf, queuePosition, ticketsToValidate } from '../shared/queue.js';
 import { claimFor, teamClaims } from '../shared/claims.js';
 import { VERDICTS_BY_KIND, automationTitle, handOffTcItems, jiraInstruction, reportInstruction, runForAutomation, type JiraLaunch } from './automation.js';
@@ -488,7 +488,8 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
       const name = store.getState().settings.types.find((t) => t.id === orphan.typeId)?.name ?? orphan.typeId;
       throw new HttpError(409, `The type “${name}” has runs and cannot be removed`);
     }
-    const settings = store.saveSettings(next);
+    // Skill names the tester types are theirs: only a missing [TC] status takes the default.
+    const settings = store.saveSettings({ ...next, qa: { ...next.qa, tcStatus: next.qa.tcStatus ?? TESTING_STATUS } });
     if (settings.language !== before) translateAll(settings.language);
     res.json(settings);
   });
@@ -743,7 +744,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     // When the ticket passes, its [TC] items go to the TC executor even if Claude left that step out.
     if (automation.kind === 'orchestrator' && details?.jiraComment) {
       const earlier = store.getState().automations.filter((a) => a.id !== id);
-      details = { ...details, jiraComment: handOffTcItems(details.jiraComment, verdict, readQaProfile(profileFile).tcExecutor, earlier) };
+      details = { ...details, jiraComment: handOffTcItems(details.jiraComment, verdict, readQaProfile(profileFile).tcExecutor, earlier, store.getState().settings.qa.tcStatus) };
     }
     const runInput = runInputSchema.parse(runForAutomation(automation, store.getState().settings, result));
     const finished = store.finishAutomation(id, { verdict, summary, link, details }, runInput);
@@ -772,7 +773,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     prompt: (extra: string) => string;
   }
 
-  /** The orchestrator on a loaded ticket, on the site its Jira status maps to (On QA → QA, On Staging → STG). */
+  /** The orchestrator on a loaded ticket, on the site its Jira status maps to (On Develop → QA, On Staging → STG). */
   const orchestratorSpec = (key: string, fullCoverage = false): LaunchSpec => {
     if (!isTicketKey(key)) throw new HttpError(400, `Invalid ticket: ${key}`);
     const ticket = store.getJiraState().tickets.find((t) => t.key === key);
@@ -820,17 +821,18 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     const creds = store.getJiraCredentials();
     const profile = readQaProfile(profileFile);
     const tcExecutor = profile.tcExecutor;
-    if (!creds.site || !creds.email || !creds.token) return { key, tester: null, previous: null, error: 'Jira is not connected in the dashboard', tcExecutor };
+    const tcStatus = store.getState().settings.qa.tcStatus;
+    if (!creds.site || !creds.email || !creds.token) return { key, tester: null, previous: null, error: 'Jira is not connected in the dashboard', tcExecutor, tcStatus };
     try {
       const tester = profile.tester ?? (await fetchJiraMyself(creds, options.fetchImpl));
       const previous = await fetchAssignee(creds, key, options.fetchImpl);
       if (previous?.accountId !== tester.accountId) await assignIssue(creds, key, tester.accountId, options.fetchImpl);
       log.info('jira.assign', { key, to: tester.name, from: previous?.name ?? 'nobody' });
-      return { key, tester, previous, error: '', tcExecutor };
+      return { key, tester, previous, error: '', tcExecutor, tcStatus };
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
       log.warn('jira.assign-failed', { key, error });
-      return { key, tester: null, previous: null, error, tcExecutor };
+      return { key, tester: null, previous: null, error, tcExecutor, tcStatus };
     }
   };
 

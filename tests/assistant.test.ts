@@ -101,9 +101,9 @@ describe('QA assistant', () => {
 describe("The demo's simulated assistant", () => {
   const context = {
     today: '2026-11-19', language: 'es' as const, testTypes: [], environments: [], totalRuns: 1,
-    sites: [{ id: 'qa', name: 'QA', url: 'https://qa.example', env: 'QA', jiraStatus: 'On QA' }, { id: 'stg', name: 'STG', url: 'https://stg.example', env: 'STG', jiraStatus: 'On Staging' }],
+    sites: [{ id: 'qa', name: 'QA', url: 'https://qa.example', env: 'QA', jiraStatus: 'On Develop' }, { id: 'stg', name: 'STG', url: 'https://stg.example', env: 'STG', jiraStatus: 'On Staging' }],
     regressionSite: 'stg',
-    jira: { connected: true, tickets: [{ key: 'AVM-7061', summary: 'Totals', status: 'On QA', type: 'Story', canRunOrchestrator: true }] },
+    jira: { connected: true, tickets: [{ key: 'AVM-7061', summary: 'Totals', status: 'On Develop', type: 'Story', canRunOrchestrator: true }] },
     runs: [{ date: '2026-11-18', type: 'Funcional', title: 'PDF without address', ticket: 'AVM-7068', env: 'QA', result: 'failed' as const, passed: 3, failed: 1, blocked: 0, bugs: 1, minutes: 25, notes: '' }],
     claudeRuns: [{
       automationId: 'a1', kind: 'orchestrator' as const, target: 'AVM-7057', env: 'QA', status: 'finished', verdict: 'PASSED W/F' as const,

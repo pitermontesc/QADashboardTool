@@ -13,7 +13,7 @@ import { startServer } from './helpers';
 const jira: typeof fetch = async () =>
   Response.json({
     issues: [
-      ['AVM-21', 'On QA'],
+      ['AVM-21', 'On Develop'],
       ['AVM-22', 'On Staging'],
       ['AVM-23', 'Test'],
     ].map(([key, status]) => ({

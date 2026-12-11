@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_JQL, defaultSettings, guessLang, localizeTypes } from '../shared/defaults.js';
-import { withCurrentSkills } from '../shared/orchestrator.js';
+import { type SavedQaConfig, withCurrentQa } from '../shared/orchestrator.js';
 import { automationTitle, runText, titleSubject } from './automation.js';
 import { AppLog, appLog } from './log.js';
 import { savedWarning } from './schemas.js';
@@ -72,7 +72,8 @@ const sha256 = (text: string): string => createHash('sha256').update(text).diges
 /** A run as saved before v1.17.0, which did not say whether it was a rehearsal. */
 type SavedRun = Omit<TestRun, 'testMode'> & { testMode?: boolean };
 /** A backup to import: its runs may come from before v1.17.0. */
-export type BackupInput = Omit<Backup, 'runs'> & { runs: SavedRun[] };
+/** A backup as imported: runs and QA config may come from an earlier version. */
+export type BackupInput = Omit<Backup, 'runs' | 'qa'> & { runs: SavedRun[]; qa: SavedQaConfig };
 
 /** Runs from before v1.17.0 get `testMode`: the record of a run in test mode is a rehearsal; a mark already there is kept. */
 function withTestMode(runs: readonly SavedRun[], automations: readonly Pick<Automation, 'dryRun' | 'runId'>[]): TestRun[] {
@@ -131,8 +132,8 @@ export class Store {
     return {
       ...base,
       ...saved,
-      // Settings from before v1.9.0 have no language; before v1.17.2 the orchestrator skill had no prefix.
-      settings: withCurrentSkills({ ...base.settings, ...saved.settings }),
+      // Settings from before v1.9.0 have no language; before v1.17.2 the orchestrator skill had no prefix; before v1.28.0, no [TC] status.
+      settings: withCurrentQa({ ...base.settings, ...saved.settings }),
       jira: { ...base.jira, ...saved.jira },
       // Tickets cached before v1.15.0 have no priority or creation date.
       jiraCache: {
@@ -553,7 +554,7 @@ export class Store {
    */
   importBackup({ runs, automations, ...settings }: BackupInput, reason: 'before-import' | 'before-restore' = 'before-import'): string | null {
     const saved = this.backupNow(reason);
-    this.data.settings = withCurrentSkills(settings);
+    this.data.settings = withCurrentQa(settings);
     if (automations) {
       // A report still "in progress" in the backup has no process here: it is kept as it is, without a pid.
       this.data.automations = automations.map((a) => ({ ...a, pid: null }));

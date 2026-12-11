@@ -67,7 +67,7 @@ For another team member to use QA Dashboard and the AVM QA skills with their own
   - **Running** appears with the live activity;
   - it ends in GO, NO-GO or BLOCKED;
   - the report says **Tester: your name**.
-- [ ] **Orchestrator on one of your tickets in On QA:** check that:
+- [ ] **Orchestrator on one of your tickets in On Develop:** check that:
   - the ticket is assigned to you, not to someone else;
   - the QA comment is signed with your name;
   - the `[TC]` items move to the TC executor when the ticket passes QA.

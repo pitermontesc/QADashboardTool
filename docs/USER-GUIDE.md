@@ -142,7 +142,7 @@ Click **Connect and load tickets**. If everything works, the indicator changes t
 ![Completed Jira connection: board with filter, email, saved token and extra JQL](img/03-jira-connected.png)
 
 > **Tip: show only what you need to test.** In **Extra JQL**, enter
-> `status in ("On QA", "On Staging")`
+> `status in ("On Develop", "On Staging")`
 > Status names must match the ones in your Jira exactly; if one does not exist, Jira returns an error that you will see in the app. Do not use `ORDER BY` in this field.
 
 Things to keep in mind:
@@ -175,14 +175,14 @@ This is the everyday flow. On the **Dashboard**, the **Tickets to test** section
 
 Each card shows:
 
-- The ticket **key** (AVM-7057) and its colored **status**, by the site its status is set for in [Sites & skills](#8-customize-test-types-and-environments): purple for the release gate (STG, On Staging by default), blue for any other site (QA, On QA). A status no site uses is gray, or green when it is done (Passed QA).
+- The ticket **key** (AVM-7057) and its colored **status**, by the site its status is set for in [Sites & skills](#8-customize-test-types-and-environments): purple for the release gate (STG, On Staging by default), blue for any other site (QA, On Develop). A status no site uses is gray, or green when it is done (Passed QA).
 - The ticket **summary**.
 - How many **runs** you have for that ticket (✓ 1 run) or "No runs".
 - The ↗ icon to **open the ticket in Jira** (it opens in your browser).
 
 With 7 or more tickets, a search box appears to filter them.
 
-**Tickets refresh on their own** while the app is open: every 5 minutes and every time you return to the window (if the last load is more than a minute old). When a new ticket lands in **On QA** or **On Staging**, the app tells you with "New ticket in On QA: AVM-…", also as a system notification in the desktop app. To get the changes right away, click **Refresh from Jira** (or `⌘R`).
+**Tickets refresh on their own** while the app is open: every 5 minutes and every time you return to the window (if the last load is more than a minute old). When a new ticket lands in **On Develop** or **On Staging**, the app tells you with "New ticket in On Develop: AVM-…", also as a system notification in the desktop app. To get the changes right away, click **Refresh from Jira** (or `⌘R`).
 
 ### Step by step
 
@@ -236,20 +236,20 @@ Test types you renamed and environments are not translated: they are your data. 
 >
 > **Before launching a run**, have Chrome open with the **Claude in Chrome** extension connected and be signed in to the site that will be tested. Without a browser, the run ends as **BLOCKED**.
 
-Tickets in **On QA** or **On Staging** have two buttons below them: **▷ Run QA orchestrator** and **Full** (see [Full coverage](#full-coverage-every-orchestrator-agent)). Both launch the Claude Code `/avm-qa-skills:avm-qa-orchestrator` skill on that ticket:
+Tickets in **On Develop** or **On Staging** have two buttons below them: **▷ Run QA orchestrator** and **Full** (see [Full coverage](#full-coverage-every-orchestrator-agent)). Both launch the Claude Code `/avm-qa-skills:avm-qa-orchestrator` skill on that ticket:
 
-![On QA and On Staging ticket cards, each with the "Run QA orchestrator" and "Full" buttons below](img/17-orchestrator.png)
+![On Develop and On Staging ticket cards, each with the "Run QA orchestrator" and "Full" buttons below](img/17-orchestrator.png)
 
 1. **Click "Run QA orchestrator"** on the ticket card. The app shows the notice **QA orchestrator running in the background for AVM-7057**.
 2. **The ticket card changes to "Running · validating · N min"** and the header shows **Running**. Click either one to see the progress live (see [Follow a run in progress](#follow-a-run-in-progress)).
 3. **The app assigns the ticket to you** in Jira before Claude starts (your click is the approval), and tells Claude who had it, so it can give it back at the end. If Jira cannot (for example, it is not connected), the run starts anyway and the assignment becomes the first step to publish.
-4. The orchestrator analyzes the ticket, runs the cases on the ticket's site (the QA URL in **Types & settings → Sites & skills** for On QA, by default test.alpinedatasolutions.com), writes the TCs in testomat.io and ends with a **PASSED / PASSED W/F / FAILED / BLOCKED** verdict. It does not write in Jira itself: in a run with no window, your organization's Jira connector asks for an approval nobody can give. It leaves ready the QA comment and every Jira step after it: the transition for the verdict, giving the ticket back, and the `[TC]` board items. You publish them with one click from the report (see **QA comment for Jira** below).
+4. The orchestrator analyzes the ticket, runs the cases on the ticket's site (the QA URL in **Types & settings → Sites & skills** for On Develop, by default test.alpinedatasolutions.com), writes the TCs in testomat.io and ends with a **PASSED / PASSED W/F / FAILED / BLOCKED** verdict. It does not write in Jira itself: in a run with no window, your organization's Jira connector asks for an approval nobody can give. It leaves ready the QA comment and every Jira step after it: the transition for the verdict, giving the ticket back, and the `[TC]` board items. You publish them with one click from the report (see **QA comment for Jira** below).
 5. **The result is logged in Runs automatically**: when you launch it, an "In progress" run for the ticket appears and, when the orchestrator finishes, it is completed with its verdict (see [Automated QA runs](#automated-qa-runs-in-runs-and-on-the-dashboard)).
 
 Requirements and limits:
 
 - **Claude Code installed** and signed in, with the `avm-qa-skills` plugin and its `avm-qa-orchestrator` skill available. The app looks for the `claude` command in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
-- The button appears only on **On QA** or **On Staging** tickets. If the ticket changed status in Jira, click **Refresh from Jira** first; the app does not launch the orchestrator for a ticket that is no longer in those statuses.
+- The button appears only on **On Develop** or **On Staging** tickets. If the ticket changed status in Jira, click **Refresh from Jira** first; the app does not launch the orchestrator for a ticket that is no longer in those statuses.
 - **One run at a time per site.** Two runs on the same site share Chrome, the test users and the data, so they would get in each other's way. If the site is busy (another ticket, a smoke test or the regression is running there), the ticket waits in that site's queue: the app says **AVM-7057 queued on its site (position 1)**, the card shows **Queued · #1**, and it starts on its own when the site is free. QA and STG are separate: a ticket on QA and one on STG run at the same time.
 
 ### Full coverage: every orchestrator agent
@@ -281,7 +281,7 @@ For most tickets **Run QA orchestrator** is enough. Click **Full** when a small 
 
 ### Validate all tickets: the run queue
 
-To validate every ticket that is ready, click **▷ Validate all (N)** next to **Refresh from Jira**. The dialog lists the tickets in **On QA** or **On Staging** that are not running or queued already, grouped by site (**STG first**, since it is the release gate) and in the order they would run:
+To validate every ticket that is ready, click **▷ Validate all (N)** next to **Refresh from Jira**. The dialog lists the tickets in **On Develop** or **On Staging** that are not running or queued already, grouped by site (**STG first**, since it is the release gate) and in the order they would run:
 
 1. **Within each site, this order**, and each ticket says why (**Priority High · created 9 d ago · ~25 min · epic AVM-7000**):
    - **Tickets last BLOCKED by the environment** (the site, the login or the browser failed, not the ticket) go **last**: the site may still be failing.
@@ -403,7 +403,7 @@ Click any of those indicators to open the run. You see the **Live activity**: wh
 - **Modules and steps**: each tested area (Login, Work Orders, Reports…) with its status, the OK steps out of the total, and its minutes. A module that works but has a caveat to review shows **Warning** in yellow (the areas behind a GO W/C). Modules with failures, blocks or warnings open on their own and show each step with its status and a note on what happened; the ones that passed expand with a click.
 - **Bugs found**: Jira key, title, severity and module, with a link to each bug. Once the run has finished, **Edit** lets you fix them: add the Jira key of a bug you filed later (with only the key, the link is built from your Jira site), correct a title, severity or module, and add or remove bugs. The change is saved in every language of the report, and the run's bug count follows the list. A bug that another report also lists with the same Jira key (for example, found on QA and again on STG) shows **Also in Smoke QA · 11/19**, and the dashboard's **Bugs found** counts it once.
 - **Notes**: what was left untested and why, risks and notes from Claude.
-- **QA comment for Jira**: the comment the skill wrote for the ticket and, under **After the comment**, the Jira steps the orchestrator prepared, in order: **Move AVM-… to Passed QA**, **Assign AVM-… to** the developer who had it, **Create Tests "[TC] AVM-… …", linked to AVM-…** and moving that item. Review them, edit the comment if needed, and click **Publish on Jira (comment + N steps)** (asks for confirmation). The app posts the comment and then makes each step with your Jira email and API token, the same ones used for the ticket list, and adds a **View on Jira** link. Each step shows **done**, **pending** or **failed** with Jira's reason; a new item shows its key. The first step that fails stops the rest: fix the cause (for example, move the ticket by hand if Jira does not offer that transition) and click **Publish the N pending steps**, which goes on from there without posting the comment or creating an item again. When the ticket passes (PASSED or PASSED W/F), every `[TC]` item, new or from an earlier run of the ticket, goes to **On QA** and to the TC executor of your QA profile: if Claude left that out, the app adds **Move … to On QA** and **Assign … to** the executor at the end. With any other verdict the items stay with you. A step on an existing issue (such as a `[TC]` item of an earlier run) is made only if Jira shows it linked to the ticket; otherwise it fails and says why. Steps Claude prepared for another project, or that could not be read, are listed apart and never made. A report without steps has the **Post on AVM-…** button as before. **Copy** copies it to the clipboard. If you already posted another comment on the ticket (for example, after finishing by hand what was blocked), click **Already posted / Dismiss** (asks for confirmation) so the app does not post it; **Restore** makes it pending again.
+- **QA comment for Jira**: the comment the skill wrote for the ticket and, under **After the comment**, the Jira steps the orchestrator prepared, in order: **Move AVM-… to Passed QA**, **Assign AVM-… to** the developer who had it, **Create Tests "[TC] AVM-… …", linked to AVM-…** and moving that item. Review them, edit the comment if needed, and click **Publish on Jira (comment + N steps)** (asks for confirmation). The app posts the comment and then makes each step with your Jira email and API token, the same ones used for the ticket list, and adds a **View on Jira** link. Each step shows **done**, **pending** or **failed** with Jira's reason; a new item shows its key. The first step that fails stops the rest: fix the cause (for example, move the ticket by hand if Jira does not offer that transition) and click **Publish the N pending steps**, which goes on from there without posting the comment or creating an item again. When the ticket passes (PASSED or PASSED W/F), every `[TC]` item, new or from an earlier run of the ticket, goes to **On Develop** and to the TC executor of your QA profile: if Claude left that out, the app adds **Move … to On Develop** and **Assign … to** the executor at the end. With any other verdict the items stay with you. A step on an existing issue (such as a `[TC]` item of an earlier run) is made only if Jira shows it linked to the ticket; otherwise it fails and says why. Steps Claude prepared for another project, or that could not be read, are listed apart and never made. A report without steps has the **Post on AVM-…** button as before. **Copy** copies it to the clipboard. If you already posted another comment on the ticket (for example, after finishing by hand what was blocked), click **Already posted / Dismiss** (asks for confirmation) so the app does not post it; **Restore** makes it pending again.
 
 Runs from before this version only include the summary; the report says so.
 
@@ -535,9 +535,10 @@ Add the environments you test on and remove the ones you do not use with the ×.
 
 **Sites & skills.** Where you test and with which Claude Code skills; none of this is hard-coded:
 
-- **Sites**: each one with a short id (`qa`, `stg`…), name, URL, environment and the **Jira status** whose tickets are tested there. The Smoke card shows one button per site, and the orchestrator is offered only on tickets whose status matches a site's (by default, On QA → QA and On Staging → STG); the run takes that site's environment. To leave a site without the orchestrator, leave its Jira status empty. **If a status is renamed in Jira**, change it here too: the orchestrator buttons, **Validate all**, the queue and the status colors follow these names.
+- **Sites**: each one with a short id (`qa`, `stg`…), name, URL, environment and the **Jira status** whose tickets are tested there. The Smoke card shows one button per site, and the orchestrator is offered only on tickets whose status matches a site's (by default, On Develop → QA and On Staging → STG; Jira called On Develop "On QA" until December 2026, and the app renames a saved "On QA" once when it updates); the run takes that site's environment. To leave a site without the orchestrator, leave its Jira status empty. **If a status is renamed in Jira**, change it here too: the orchestrator buttons, **Validate all**, the queue and the status colors follow these names.
 - **If a site moves** (for example, QA is now `test.alpinedatasolutions.com`), change only its **URL** and save. Every run tells the skill its site's URL and to open that URL even where the skill names another host, so the smoke test, the orchestrator and the regression all go to the new address. Sign in there in the Chrome Claude uses before the first run, or it ends in BLOCKED with an expired session.
 - **Regression runs on**: the regression site (by default, STG).
+- **Status of the [TC] items on a pass**: when a ticket passes, the orchestrator moves its [TC] board items to this Jira status and assigns them to the TC executor (by default, On Develop). Write it as Jira names it.
 - **Test run domains**: where regression links can come from (by default, `testomat.io`).
 - **Claude Code skills**: the commands for the orchestrator, the smoke test and the regression.
 

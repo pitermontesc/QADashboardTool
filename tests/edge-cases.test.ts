@@ -90,7 +90,7 @@ describe('Result reported by Claude', () => {
   afterEach(() => srv.reset());
 
   it('only accepts the verdicts of that kind of run', async () => {
-    // STG and QA are separate lanes: the smoke on STG and the orchestrator on an On QA ticket run together.
+    // STG and QA are separate lanes: the smoke on STG and the orchestrator on an On Develop ticket run together.
     const { body: smoke } = await srv.call('POST', '/api/smoke', { site: 'stg' });
     expect((await srv.call('POST', `/api/automation/${smoke.id}/result`, { verdict: 'PASSED' })).status).toBe(400);
     const { body: orch } = await srv.call('POST', '/api/orchestrator/AVM-101', {});

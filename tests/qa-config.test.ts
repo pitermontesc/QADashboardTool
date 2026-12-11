@@ -19,6 +19,7 @@ describe('Configurable sites and skills', () => {
     regressionSiteId: 'uat',
     skills: { orchestrator: '/team:validate', smoke: '/team:smoke', regression: '/team:regression' },
     testRunHosts: ['tests.example.com'],
+    tcStatus: 'In Test',
   };
   const saveQa = async (qa: unknown) => {
     const { body } = await srv.call('GET', '/api/state');
@@ -73,6 +74,8 @@ describe('Configurable sites and skills', () => {
     expect(status).toBe(200);
     expect(body).toMatchObject({ target: 'AVM-300', env: 'UAT' });
     // The site the status maps to goes in the prompt, so a site that moves only needs its URL changed in Settings.
+    // The [TC] status of the settings, not the default one, is the one Claude moves the items to.
+    expect(prompts[0]).toContain('deja cada item [TC] de AVM-300 con el tester y pasalo a In Test');
     expect(prompts[0]).toMatch(/^\/team:validate AVM-300 -- SITE: UAT \(https:\/\/uat\.example\.com\/app\)\. Open every page on this URL/);
     // "On Staging" is no longer a ready status: no site uses it.
     const refused = await srv.call('POST', '/api/orchestrator/AVM-102', {});
@@ -148,6 +151,55 @@ describe('Data saved before this version', () => {
     const file = path.join(mkdtempSync(path.join(tmpdir(), 'qa-dash-')), 'qa-tests.json');
     writeFileSync(file, JSON.stringify({ version: 1, settings: legacySettings('/team:validate'), runs: [] }));
     expect(new Store(file).getState().settings.qa.skills).toEqual({ ...defaultQaConfig().skills, orchestrator: '/team:validate' });
+  });
+
+  // Jira renamed "On QA" to "On Develop" (December 2026): a ticket in it must still be validated on QA.
+  const before128 = (jiraStatus: string) => {
+    const { tcStatus: _drop, ...qa } = defaultQaConfig();
+    return {
+      types: [{ id: 't0', name: 'Smoke', major: true, color: '#000000' }], envs: ['QA'], ticketBase: '', language: 'es',
+      qa: { ...qa, sites: qa.sites.map((s) => (s.id === 'qa' ? { ...s, jiraStatus } : s)) },
+    };
+  };
+
+  it('settings saved before v1.28.0 move the QA site from "On QA" to "On Develop" and get the [TC] status', () => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), 'qa-dash-')), 'qa-tests.json');
+    writeFileSync(file, JSON.stringify({ version: 1, settings: before128('On QA'), runs: [] }));
+    expect(new Store(file).getState().settings.qa).toEqual(defaultQaConfig());
+    expect(defaultQaConfig().sites[0]).toMatchObject({ id: 'qa', jiraStatus: 'On Develop' });
+    expect(defaultQaConfig().tcStatus).toBe('On Develop');
+    // Another status the QA chose then is theirs.
+    writeFileSync(file, JSON.stringify({ version: 1, settings: before128('Ready for Test'), runs: [] }));
+    expect(new Store(file).getState().settings.qa.sites[0]!.jiraStatus).toBe('Ready for Test');
+  });
+
+  it('the rename happens once: "On QA" saved by this version is kept', () => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), 'qa-dash-')), 'qa-tests.json');
+    const settings = before128('On QA');
+    writeFileSync(file, JSON.stringify({ version: 1, settings: { ...settings, qa: { ...settings.qa, tcStatus: 'In Test' } }, runs: [] }));
+    expect(new Store(file).getState().settings.qa).toMatchObject({ sites: [{ id: 'qa', jiraStatus: 'On QA' }, { id: 'stg' }], tcStatus: 'In Test' });
+  });
+
+  it('importing a backup from before v1.28.0 validates a ticket in "On Develop" on QA', async () => {
+    const prompts: string[] = [];
+    const srv = await startServer({
+      fetchImpl: fakeJira,
+      launchClaude: async (job) => {
+        prompts.push(job.prompt);
+        return { pid: null, logFile: '', stop: () => undefined };
+      },
+    });
+    try {
+      expect((await srv.call('POST', '/api/import', { ...before128('On QA'), runs: [] })).status).toBe(200);
+      expect((await srv.call('GET', '/api/state')).body.settings.qa).toMatchObject({ sites: [{ id: 'qa', jiraStatus: 'On Develop' }, { id: 'stg' }], tcStatus: 'On Develop' });
+      await srv.call('PUT', '/api/jira/config', { site: 'https://example.atlassian.net', email: 'qa@example.com', jql: '', token: 'good' });
+      await srv.call('POST', '/api/jira/refresh', {});
+      const { status, body } = await srv.call('POST', '/api/orchestrator/AVM-101', {});
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ target: 'AVM-101', env: 'QA' });
+    } finally {
+      await srv.close();
+    }
   });
 
   it('importing a backup with the unprefixed orchestrator skill launches the plugin one', async () => {

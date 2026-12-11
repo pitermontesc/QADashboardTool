@@ -86,7 +86,7 @@ describe('Setup check in the app', () => {
     srv = await startServer({
       fetchImpl: async () =>
         Response.json({
-          issues: [{ key: 'AVM-1', fields: { summary: 'One', status: { name: 'On QA' }, issuetype: { name: 'Story' }, priority: { name: 'Medium' }, created: '2026-11-01T10:00:00.000-0500' } }],
+          issues: [{ key: 'AVM-1', fields: { summary: 'One', status: { name: 'On Develop' }, issuetype: { name: 'Story' }, priority: { name: 'Medium' }, created: '2026-11-01T10:00:00.000-0500' } }],
         }),
       probeSetup: async () => {
         probes++;

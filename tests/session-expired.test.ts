@@ -37,7 +37,7 @@ describe('An expired sign-in session', () => {
     const jira: typeof fetch = async () =>
       Response.json({
         issues: tickets.map((key, i) => ({
-          key, fields: { summary: key, status: { name: 'On QA' }, issuetype: { name: 'Bug' }, priority: { name: ['Highest', 'High', 'Medium'][i] }, created: new Date().toISOString() },
+          key, fields: { summary: key, status: { name: 'On Develop' }, issuetype: { name: 'Bug' }, priority: { name: ['Highest', 'High', 'Medium'][i] }, created: new Date().toISOString() },
         })),
       });
     let srv: Awaited<ReturnType<typeof startServer>>;

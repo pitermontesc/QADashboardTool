@@ -431,7 +431,7 @@ export function App() {
   };
 
   /**
-   * Automatic refresh: silent except for new tickets in On QA / On Staging.
+   * Automatic refresh: silent except for new tickets in On Develop / On Staging.
    * Kept in a ref, not a hook: it needs the loaded state and the handlers defined after the loading
    * return. The timer above calls it from an event, never while rendering.
    */

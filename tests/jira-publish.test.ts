@@ -14,7 +14,7 @@ import { startServer } from './helpers';
  *   (v1.25.1) a transition or assignment may go to an issue that already exists, such as the [TC]
  *   items of an earlier run, and is made only if Jira shows it linked to the ticket;
  * - (v1.25.1) on every ticket, Claude is told the [TC] item cycle and who the TC executor is; when the
- *   ticket passes, each [TC] item made by this run or an earlier one of the same ticket goes to On QA
+ *   ticket passes, each [TC] item made by this run or an earlier one of the same ticket goes to On Develop
  *   and to the executor: the dashboard adds those steps if Claude left them out.
  * - one click publishes the comment and then each step in order; the first that fails stops it and
  *   says why, and publishing again goes on from there without repeating what was done.
@@ -27,12 +27,12 @@ const DEV = { displayName: 'Carlos Vega', accountId: '712020:carlos' };
 function fakeJira() {
   const writes: string[] = [];
   const state = {
-    status: new Map<string, string>([['AVM-101', 'On QA']]),
+    status: new Map<string, string>([['AVM-101', 'On Develop']]),
     assignee: new Map<string, { displayName: string; accountId: string } | null>([['AVM-101', DEV]]),
     /** Transitions Jira offers by status: [id, name, target status]. */
     offers: {
-      'On QA': [['81', 'Pass QA', 'Passed QA'], ['21', 'Back to dev', 'In Progress']],
-      'In Progress': [['61', 'Send to QA', 'On QA']],
+      'On Develop': [['81', 'Pass QA', 'Passed QA'], ['21', 'Back to dev', 'In Progress']],
+      'In Progress': [['61', 'Send to QA', 'On Develop']],
       'To Do': [['21', 'Start', 'In Progress']],
     } as Record<string, string[][]>,
     next: 300,
@@ -52,7 +52,7 @@ function fakeJira() {
     const issue = /^\/rest\/api\/2\/issue\/([^/]+)/.exec(url.pathname)?.[1];
     const key = issue && decodeURIComponent(issue);
     if (url.pathname === '/rest/api/3/search/jql') {
-      return Response.json({ issues: [{ key: 'AVM-101', fields: { summary: 'Work order totals', status: { name: 'On QA' }, issuetype: { name: 'Story' } } }] });
+      return Response.json({ issues: [{ key: 'AVM-101', fields: { summary: 'Work order totals', status: { name: 'On Develop' }, issuetype: { name: 'Story' } } }] });
     }
     if (method !== 'GET') writes.push(`${method} ${url.pathname} ${JSON.stringify(body ?? {})}`);
     if (method === 'POST' && url.pathname.endsWith('/comment')) return Response.json({ id: '10042' }, { status: 201 });
@@ -107,7 +107,7 @@ describe('Steps Claude prepares for Jira', () => {
         { op: 'delete', key: 'AVM-101' }, // Not a step the app makes.
         { op: 'create', ref: '$tc4', project: 'AVM', issueType: 'Tests', summary: 'x', fields: { priority: 'High' } }, // Only custom fields.
         // A [TC] item an earlier run created: publishing checks it is linked to the ticket.
-        { op: 'transition', key: 'AVM-250', to: 'On QA' },
+        { op: 'transition', key: 'AVM-250', to: 'On Develop' },
         { op: 'assign', key: 'AVM-250', accountId: DEV.accountId },
       ],
       'AVM-101',
@@ -150,7 +150,7 @@ describe('The orchestrator does every Jira step through the dashboard', () => {
     Object.assign(jira.state, { failLinks: false, failAssign: false, next: 300 });
     jira.state.links.clear();
     writeFileSync(srv.profileFile, JSON.stringify({ tester: TESTER }));
-    jira.state.status.set('AVM-101', 'On QA');
+    jira.state.status.set('AVM-101', 'On Develop');
     jira.state.assignee.set('AVM-101', DEV);
   });
 
@@ -236,16 +236,16 @@ describe('The orchestrator does every Jira step through the dashboard', () => {
     // Not commented or created again: only the link, then the next step, which Jira does not offer.
     expect(jira.writes).toEqual(['POST /rest/api/2/issueLink {"type":{"name":"Relates"},"inwardIssue":{"key":"AVM-300"},"outwardIssue":{"key":"AVM-101"}}']);
     expect(comment.steps[0]).toMatchObject({ done: true, result: 'AVM-300', error: '' });
-    expect(comment.steps[1].error).toMatch(/Jira does not offer "Released" on AVM-101 now \(it is in On QA\); it offers: Pass QA → Passed QA, Back to dev → In Progress/);
+    expect(comment.steps[1].error).toMatch(/Jira does not offer "Released" on AVM-101 now \(it is in On Develop\); it offers: Pass QA → Passed QA, Back to dev → In Progress/);
     expect(comment.steps[2].done).toBe(false);
   });
 
   it('a transition to the status the ticket is already in does nothing', async () => {
     const { id } = await launch();
     jira.writes.length = 0;
-    await report(id, [{ op: 'transition', key: 'AVM-101', to: 'on qa' }]);
+    await report(id, [{ op: 'transition', key: 'AVM-101', to: 'on develop' }]);
     const comment = (await srv.call('POST', `/api/automation/${id}/jira-publish`, {})).body.details.jiraComment;
-    expect(comment.steps[0]).toMatchObject({ done: true, result: 'On QA' });
+    expect(comment.steps[0]).toMatchObject({ done: true, result: 'On Develop' });
     expect(jira.writes.filter((w) => w.includes('/transitions'))).toEqual([]);
   });
 
@@ -262,7 +262,7 @@ describe('The orchestrator does every Jira step through the dashboard', () => {
     jira.writes.length = 0;
     await report(id, [
       { op: 'transition', key: 'AVM-101', to: 'Passed QA' },
-      { op: 'transition', key: 'AVM-250', to: 'On QA' },
+      { op: 'transition', key: 'AVM-250', to: 'On Develop' },
       { op: 'assign', key: 'AVM-250', accountId: EXECUTOR.accountId, name: EXECUTOR.displayName },
       { op: 'transition', key: 'AVM-251', to: '61' },
       { op: 'assign', key: 'AVM-251', accountId: EXECUTOR.accountId, name: EXECUTOR.displayName },
@@ -270,7 +270,7 @@ describe('The orchestrator does every Jira step through the dashboard', () => {
     const comment = (await srv.call('POST', `/api/automation/${id}/jira-publish`, {})).body.details.jiraComment;
     expect(comment.skippedSteps).toEqual([]);
     expect(comment.steps.map((s: { done: boolean; result: string; error: string }) => [s.done, s.result, s.error])).toEqual([
-      [true, 'Passed QA', ''], [true, 'On QA', ''], [true, EXECUTOR.displayName, ''], [true, 'On QA', ''], [true, EXECUTOR.displayName, ''],
+      [true, 'Passed QA', ''], [true, 'On Develop', ''], [true, EXECUTOR.displayName, ''], [true, 'On Develop', ''], [true, EXECUTOR.displayName, ''],
     ]);
     expect(jira.writes.slice(1)).toEqual([
       'POST /rest/api/2/issue/AVM-101/transitions {"transition":{"id":"81"}}',
@@ -315,30 +315,30 @@ describe('The orchestrator does every Jira step through the dashboard', () => {
       withExecutor();
       let { prompt } = await launch();
       expect(prompt).toContain('ITEMS [TC], en todo ticket: cada TC que creas o reutilizas en testomat.io tiene un item [TC] en el board');
-      expect(prompt).toContain(`Si el veredicto es PASSED o PASSED W/F, pasa cada item [TC] de AVM-101 (los nuevos y los de una corrida anterior) a On QA (la columna IN TEST) y asignalo al ejecutor de TCs, ${EXECUTOR.displayName} (${EXECUTOR.accountId})`);
+      expect(prompt).toContain(`Si el veredicto es PASSED o PASSED W/F, pasa cada item [TC] de AVM-101 (los nuevos y los de una corrida anterior) a On Develop y asignalo al ejecutor de TCs, ${EXECUTOR.displayName} (${EXECUTOR.accountId})`);
       await srv.reset();
       writeFileSync(srv.profileFile, JSON.stringify({ tester: TESTER }));
       ({ prompt } = await launch());
       expect(prompt).toContain('el perfil de QA no tiene ejecutor de TCs');
     });
 
-    it('a ticket that passes first time: the new [TC] items end in On QA with the executor, even if Claude left that out', async () => {
+    it('a ticket that passes first time: the new [TC] items end in On Develop with the executor, even if Claude left that out', async () => {
       withExecutor();
       const { id } = await launch();
       const { body } = await finish(id, 'PASSED', [
         { op: 'transition', key: 'AVM-101', to: 'Passed QA' },
         tc('$tc1', 'Totals'), { op: 'transition', key: '$tc1', to: 'In Progress' },
         tc('$tc2', 'Export'), { op: 'transition', key: '$tc2', to: 'In Progress' },
-        { op: 'transition', key: '$tc2', to: 'On QA' }, { op: 'assign', key: '$tc2', accountId: EXECUTOR.accountId, name: EXECUTOR.displayName },
+        { op: 'transition', key: '$tc2', to: 'On Develop' }, { op: 'assign', key: '$tc2', accountId: EXECUTOR.accountId, name: EXECUTOR.displayName },
       ]);
       // $tc2 was handed off by Claude; only $tc1 gets the two steps, at the end.
       expect(describeSteps(body.details.jiraComment.steps).slice(-3)).toEqual([
-        `assign $tc2 ${EXECUTOR.accountId}`, 'transition $tc1 On QA', `assign $tc1 ${EXECUTOR.accountId}`,
+        `assign $tc2 ${EXECUTOR.accountId}`, 'transition $tc1 On Develop', `assign $tc1 ${EXECUTOR.accountId}`,
       ]);
       const comment = (await srv.call('POST', `/api/automation/${id}/jira-publish`, {})).body.details.jiraComment;
       expect(comment.steps.every((s: Step) => s.done)).toBe(true);
       for (const made of ['AVM-300', 'AVM-301']) {
-        expect(jira.state.status.get(made)).toBe('On QA');
+        expect(jira.state.status.get(made)).toBe('On Develop');
         expect(jira.state.assignee.get(made)?.accountId).toBe(EXECUTOR.accountId);
       }
     });
@@ -355,22 +355,38 @@ describe('The orchestrator does every Jira step through the dashboard', () => {
       expect(describeSteps(failed.steps)).toEqual(['transition AVM-101 In Progress', 'create $tc1', 'transition $tc1 In Progress']);
       expect(jira.state.assignee.get('AVM-300')).toMatchObject({ accountId: TESTER.accountId });
 
-      jira.state.status.set('AVM-101', 'On QA');
+      jira.state.status.set('AVM-101', 'On Develop');
       const retest = await launch();
       const { body } = await finish(retest.id, 'PASSED W/F', [{ op: 'transition', key: 'AVM-101', to: 'Passed QA' }]);
       expect(describeSteps(body.details.jiraComment.steps)).toEqual([
-        'transition AVM-101 Passed QA', 'transition AVM-300 On QA', `assign AVM-300 ${EXECUTOR.accountId}`,
+        'transition AVM-101 Passed QA', 'transition AVM-300 On Develop', `assign AVM-300 ${EXECUTOR.accountId}`,
       ]);
       const comment = (await srv.call('POST', `/api/automation/${retest.id}/jira-publish`, {})).body.details.jiraComment;
       expect(comment.steps.map((s: Step) => [s.done, s.error])).toEqual([[true, ''], [true, ''], [true, '']]);
-      expect(jira.state.status.get('AVM-300')).toBe('On QA');
+      expect(jira.state.status.get('AVM-300')).toBe('On Develop');
       expect(jira.state.assignee.get('AVM-300')?.accountId).toBe(EXECUTOR.accountId);
 
       // A later pass (e.g. on staging) does not move an item the executor already has.
-      jira.state.status.set('AVM-101', 'On QA');
+      jira.state.status.set('AVM-101', 'On Develop');
       const again = await launch();
       const later = (await finish(again.id, 'PASSED', [{ op: 'transition', key: 'AVM-101', to: 'Passed QA' }])).body;
       expect(describeSteps(later.details.jiraComment.steps)).toEqual(['transition AVM-101 Passed QA']);
+    });
+
+    it('the [TC] status set in Settings is the one Claude is told and the one the dashboard adds', async () => {
+      withExecutor();
+      const { body: state } = await srv.call('GET', '/api/state');
+      expect(state.settings.qa.tcStatus).toBe('On Develop');
+      await srv.call('PUT', '/api/settings', { ...state.settings, qa: { ...state.settings.qa, tcStatus: 'In Test' } });
+      try {
+        const { id, prompt } = await launch();
+        expect(prompt).toContain('a In Test y asignalo al ejecutor de TCs');
+        expect(prompt).not.toContain('On Develop y asignalo');
+        const { body } = await finish(id, 'PASSED', [tc('$tc1', 'Totals')]);
+        expect(describeSteps(body.details.jiraComment.steps)).toEqual(['create $tc1', 'transition $tc1 In Test', `assign $tc1 ${EXECUTOR.accountId}`]);
+      } finally {
+        await srv.call('PUT', '/api/settings', state.settings);
+      }
     });
 
     it('with no TC executor in the profile, nothing is added', async () => {

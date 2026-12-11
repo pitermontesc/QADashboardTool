@@ -14,9 +14,11 @@ const TEXT = {
     title: 'Sitios y skills',
     hint: 'Dónde se prueba y con qué skills de Claude Code. El smoke ofrece un botón por sitio; un ticket se valida con el orquestador en el sitio cuyo estado de Jira tiene. Claude abre la URL de aquí en el smoke, el orquestador y la regresión, aunque el skill nombre otra: si un sitio se muda, cambia solo su URL.',
     sites: 'Sitios', id: 'Id', name: 'Nombre', url: 'URL', env: 'Ambiente', jiraStatus: 'Estado de Jira',
-    jiraStatusPh: 'p. ej. On QA (vacío: ninguno)', remove: 'Quitar', addSite: 'Agregar sitio',
+    jiraStatusPh: 'p. ej. On Develop (vacío: ninguno)', remove: 'Quitar', addSite: 'Agregar sitio',
     regressionSite: 'La regresión corre en', skills: 'Skills de Claude Code',
     orchestrator: 'Orquestador QA', smoke: 'Smoke', regression: 'Regresión',
+    tcStatus: 'Estado de los items [TC] al pasar',
+    tcStatusHint: 'Cuando un ticket pasa, sus items [TC] van a este estado de Jira y al ejecutor de TCs (p. ej. On Develop). Escríbelo como en Jira.',
     hosts: 'Dominios de los test runs', hostsHint: 'Separados por comas (p. ej. testomat.io). Los links de la regresión tienen que ser de uno de ellos.',
     save: 'Guardar sitios y skills', reset: 'Volver a los valores por defecto', discard: 'Descartar cambios', unsaved: 'Hay cambios sin guardar.',
     removeSite: (name: string) => `Quitar el sitio ${name}`,
@@ -25,9 +27,11 @@ const TEXT = {
     title: 'Sites & skills',
     hint: 'Where you test and with which Claude Code skills. The smoke test gets one button per site; a ticket is validated by the orchestrator on the site that matches its Jira status. Claude opens the URL set here in the smoke test, the orchestrator and the regression, even where the skill names another: if a site moves, change only its URL.',
     sites: 'Sites', id: 'Id', name: 'Name', url: 'URL', env: 'Environment', jiraStatus: 'Jira status',
-    jiraStatusPh: 'e.g. On QA (empty: none)', remove: 'Remove', addSite: 'Add site',
+    jiraStatusPh: 'e.g. On Develop (empty: none)', remove: 'Remove', addSite: 'Add site',
     regressionSite: 'Regression runs on', skills: 'Claude Code skills',
     orchestrator: 'QA orchestrator', smoke: 'Smoke', regression: 'Regression',
+    tcStatus: 'Status of the [TC] items on a pass',
+    tcStatusHint: 'When a ticket passes, its [TC] items go to this Jira status and to the TC executor (e.g. On Develop). Write it as in Jira.',
     hosts: 'Test run domains', hostsHint: 'Comma separated (e.g. testomat.io). Regression links must come from one of them.',
     save: 'Save sites & skills', reset: 'Restore defaults', discard: 'Discard changes', unsaved: 'There are unsaved changes.',
     removeSite: (name: string) => `Remove the ${name} site`,
@@ -104,7 +108,7 @@ export function QaSitesCard({ settings, onSave }: QaSitesCardProps) {
         {t.addSite}
       </button>
 
-      <div className="qa-sites-grid">
+      <div className="qa-sites-grid three">
         <label className="f">
           {t.regressionSite}
           <select value={draft.regressionSiteId} onChange={(e) => setDraft((d) => ({ ...d, regressionSiteId: e.target.value }))}>
@@ -115,6 +119,11 @@ export function QaSitesCard({ settings, onSave }: QaSitesCardProps) {
           {t.hosts}
           <input value={hosts} onChange={(e) => setHosts(e.target.value)} />
           <span className="hint">{t.hostsHint}</span>
+        </label>
+        <label className="f">
+          {t.tcStatus}
+          <input value={draft.tcStatus} onChange={(e) => setDraft((d) => ({ ...d, tcStatus: e.target.value }))} />
+          <span className="hint">{t.tcStatusHint}</span>
         </label>
       </div>
 

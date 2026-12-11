@@ -94,6 +94,7 @@ const qaConfigSchema = z
       .array(z.string().trim().toLowerCase().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/, 'Invalid test run domain (e.g. testomat.io)'))
       .max(10)
       .default([]),
+    tcStatus: z.string().trim().min(1, 'The [TC] items need a Jira status').max(40).optional(), // Missing in settings saved before v1.28.0: withCurrentQa fills it.
   })
   .refine((qa) => new Set(qa.sites.map((s) => s.id)).size === qa.sites.length, 'Several sites have the same id')
   .refine((qa) => {

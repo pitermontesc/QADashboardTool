@@ -10,14 +10,14 @@ A 10-minute walkthrough of the tool for the team, using the demo: sample data, w
 2. Check that the header shows the **DEMO** badge.
 3. The demo always starts the same way: closing and reopening it resets it. If you rehearsed, restart it.
 
-Demo data: 5 Jira tickets (4 in On QA or On Staging and 1 in Test), 23 runs from the last month and 4 finished automated QA runs with their reports: orchestrator AVM-7057 (PASSED W/F, with a pending Jira comment), smoke STG (GO), regression #b333fb92 (NO-GO, 2 bugs) and smoke QA (BLOCKED).
+Demo data: 5 Jira tickets (4 in On Develop or On Staging and 1 in Test), 23 runs from the last month and 4 finished automated QA runs with their reports: orchestrator AVM-7057 (PASSED W/F, with a pending Jira comment), smoke STG (GO), regression #b333fb92 (NO-GO, 2 bugs) and smoke QA (BLOCKED).
 
 ## Script
 
 | Min | What you do | What you say |
 | --- | --- | --- |
 | 0:00 | Show the top of the dashboard. | "This is the QA day at a glance: the Jira tickets I need to test and a summary of what I've done." |
-| 0:45 | Point at **Tickets to test** and the **Connected** indicator. | "Tickets come from the Jira board and refresh every 5 minutes. It tells me when a new one lands in On QA." |
+| 0:45 | Point at **Tickets to test** and the **Connected** indicator. | "Tickets come from the Jira board and refresh every 5 minutes. It tells me when a new one lands in On Develop." |
 | 1:30 | Click the **AVM-7068** card. Fill in 4 passed, 1 failed, 1 bug and 30 minutes. | "Logging a test takes seconds: the title and ticket are already there, and the result switches to Failed because there's a failed case." Save with `⌘↵`. |
 | 2:30 | Scroll to the **Summary** and switch between 7 and 30 days. | "Runs, cases, pass rate, bugs and time for the period. The pass rate is green from 90%." |
 | 3:15 | On the **Smoke** card, click **Smoke on QA**. | "This launches the smoke test with Claude. It runs in the background, in Chrome, with no Terminal and no questions." |

@@ -2,7 +2,13 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.28.0] - 2026-12-11
+
+### Changed
+- **Jira renamed "On QA" to "On Develop".** The QA site now takes the tickets in **On Develop** (the status Jira returns; the board may label its column differently), so the orchestrator buttons, **Validate all** and the queue see them again. Settings saved by an earlier version change "On QA" to "On Develop" once, when the app updates; a status you set afterwards is kept.
+
+### Added
+- **The status of the [TC] items is configurable.** **Types & settings → Sites & skills → Status of the [TC] items on a pass** (by default On Develop) is the Jira status the orchestrator moves a passing ticket's [TC] items to, with the TC executor. It used to be "On QA", written into the prompt and into the steps the dashboard adds.
 
 ### Fixed
 - **Sign-in to the sites:** the column titles (Username, Password) line up with their fields; each row was its own grid, so the header spread its columns differently.

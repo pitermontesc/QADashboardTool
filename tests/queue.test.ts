@@ -22,9 +22,9 @@ const daysAgo = (days: number): string => new Date(Date.now() - days * 24 * 60 *
 
 /** Jira with tickets the test can change: [key, status, priority, created]. */
 const tickets: Array<[string, string, string, string]> = [
-  ['AVM-1', 'On QA', 'Medium', daysAgo(20)],
-  ['AVM-2', 'On QA', 'Highest', daysAgo(5)],
-  ['AVM-3', 'On QA', 'Medium', daysAgo(25)],
+  ['AVM-1', 'On Develop', 'Medium', daysAgo(20)],
+  ['AVM-2', 'On Develop', 'Highest', daysAgo(5)],
+  ['AVM-3', 'On Develop', 'Medium', daysAgo(25)],
   ['AVM-4', 'On Staging', 'Low', daysAgo(15)],
   ['AVM-5', 'Test', 'Highest', daysAgo(15)],
 ];
@@ -122,7 +122,7 @@ describe('One run at a time per site', () => {
       expect(await inProgress()).toEqual([]);
       expect((await state()).queue.skipped[0]).toMatchObject({ target: 'AVM-3', reason: expect.stringContaining('Passed QA') });
     } finally {
-      tickets[2]![1] = 'On QA';
+      tickets[2]![1] = 'On Develop';
       await srv.call('POST', '/api/jira/refresh', {});
     }
   });
@@ -198,7 +198,7 @@ describe('Which tickets "Validate all" offers', () => {
     key, summary: key, status, type: 'Story', priority, created, epic: '', blockedBy: [],
   });
   const settings = { qa: { sites: [
-    { id: 'qa', name: 'QA', url: 'https://qa.example', env: 'QA', jiraStatus: 'On QA' },
+    { id: 'qa', name: 'QA', url: 'https://qa.example', env: 'QA', jiraStatus: 'On Develop' },
     { id: 'stg', name: 'STG', url: 'https://stg.example', env: 'STG', jiraStatus: 'On Staging' },
   ], regressionSiteId: 'stg', skills: { orchestrator: '', smoke: '', regression: '' }, testRunHosts: [] } } as never;
   const finished = (target: string, verdict: Automation['verdict'], site = 'qa', env = 'QA', summary = '') =>
@@ -208,7 +208,7 @@ describe('Which tickets "Validate all" offers', () => {
   it('offers ready tickets not running or queued, STG first, and suggests the ones never validated or blocked', () => {
     const candidates = ticketsToValidate({
       settings,
-      jira: { tickets: [ticket('AVM-1', 'On QA'), ticket('AVM-2', 'On QA'), ticket('AVM-3', 'On QA'), ticket('AVM-4', 'On Staging'), ticket('AVM-5', 'In Progress'), ticket('AVM-6', 'On QA')] } as never,
+      jira: { tickets: [ticket('AVM-1', 'On Develop'), ticket('AVM-2', 'On Develop'), ticket('AVM-3', 'On Develop'), ticket('AVM-4', 'On Staging'), ticket('AVM-5', 'In Progress'), ticket('AVM-6', 'On Develop')] } as never,
       automations: [finished('AVM-1', 'PASSED'), finished('AVM-2', 'BLOCKED'), { kind: 'orchestrator', target: 'AVM-3', finishedAt: null } as Automation],
       queue: { items: [{ id: 'q', kind: 'orchestrator', target: 'AVM-6', site: 'qa', dryRun: false, fullCoverage: false, addedAt: 0, batch: 'b', retries: 0 }], paused: {}, skipped: [], finished: [] },
     });
@@ -225,13 +225,13 @@ describe('Which tickets "Validate all" offers', () => {
     const blockedByEnv = 'Could not reach the site';
     const candidates = ticketsToValidate({
       settings,
-      jira: { tickets: [ticket('AVM-1', 'On Staging'), ticket('AVM-2', 'On QA'), ticket('AVM-3', 'On Staging'), ticket('AVM-4', 'On QA'), ticket('AVM-5', 'On QA')] } as never,
+      jira: { tickets: [ticket('AVM-1', 'On Staging'), ticket('AVM-2', 'On Develop'), ticket('AVM-3', 'On Staging'), ticket('AVM-4', 'On Develop'), ticket('AVM-5', 'On Develop')] } as never,
       automations: [
         finished('AVM-1', 'PASSED'), // Passed on QA, now On Staging: never validated on STG.
         finished('AVM-2', 'PASSED', '', 'QA'), // Saved before site ids: counts by its environment.
         finished('AVM-3', 'BLOCKED', 'qa', 'QA', blockedByEnv), // QA's environment failed: says nothing about STG.
         finished('AVM-4', 'BLOCKED', 'qa', 'QA', blockedByEnv), // The same block on its own site: goes last there.
-        finished('AVM-5', 'PASSED', 'stg', 'STG'), // Validated on STG, back On QA: QA is still to validate.
+        finished('AVM-5', 'PASSED', 'stg', 'STG'), // Validated on STG, back On Develop: QA is still to validate.
       ],
       queue: noQueue,
     });

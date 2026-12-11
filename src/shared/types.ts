@@ -53,7 +53,7 @@ export interface QaSite {
   url: string;
   /** Environment of the test runs recorded for this site. */
   env: string;
-  /** Jira status of the tickets tested on this site (On QA…); empty if none. */
+  /** Jira status of the tickets tested on this site (On Develop, On Staging…); empty if none. */
   jiraStatus: string;
 }
 
@@ -65,6 +65,8 @@ export interface QaConfig {
   skills: { orchestrator: string; smoke: string; regression: string };
   /** Domains accepted in test run links (testomat.io…). */
   testRunHosts: string[];
+  /** Jira status the [TC] items of a ticket go to when it passes, for the TC executor (On Develop). */
+  tcStatus: string;
 }
 
 export interface Settings {

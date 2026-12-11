@@ -1,6 +1,16 @@
 import type { QaConfig, QaSite } from './types.js';
 
 /**
+ * Jira status of the tickets under test on QA and of the [TC] items being run. Jira renamed it from
+ * "On QA" in December 2026 (status id 10277; the board column may show a longer label).
+ */
+export const TESTING_STATUS = 'On Develop';
+/** A QA config as saved: before v1.28.0 it had no [TC] status. */
+export type SavedQaConfig = Omit<QaConfig, 'tcStatus'> & { tcStatus?: string };
+/** The name that status had before. */
+const OLD_TESTING_STATUS = 'On QA';
+
+/**
  * Default QA config: the sites under test, the Claude Code skills and the Jira
  * statuses ready for the orchestrator. All of it is editable in
  * Types & settings → Sites and skills; these values are only used when nothing is saved.
@@ -8,7 +18,7 @@ import type { QaConfig, QaSite } from './types.js';
 export function defaultQaConfig(): QaConfig {
   return {
     sites: [
-      { id: 'qa', name: 'QA', url: 'https://test.alpinedatasolutions.com', env: 'QA', jiraStatus: 'On QA' },
+      { id: 'qa', name: 'QA', url: 'https://test.alpinedatasolutions.com', env: 'QA', jiraStatus: TESTING_STATUS },
       { id: 'stg', name: 'STG', url: 'https://staging.alpinevm.com', env: 'STG', jiraStatus: 'On Staging' },
     ],
     regressionSiteId: 'stg',
@@ -18,6 +28,7 @@ export function defaultQaConfig(): QaConfig {
       regression: '/avm-qa-skills:avm-regression-runner',
     },
     testRunHosts: ['testomat.io'],
+    tcStatus: TESTING_STATUS,
   };
 }
 
@@ -30,13 +41,22 @@ const LEGACY_SKILLS: Partial<Record<keyof QaConfig['skills'], Record<string, str
   orchestrator: { '/avm-qa-orchestrator': '/avm-qa-skills:avm-qa-orchestrator' },
 };
 
-/** The QA config with the skill names earlier versions saved replaced by their current names. */
-export function withCurrentSkills<T extends { qa: QaConfig }>(settings: T): T {
+/**
+ * The QA config brought up to date: skill names earlier versions saved are replaced by their current
+ * names, and a config saved before v1.28.0 (it has no [TC] status) gets the renamed Jira status:
+ * "On QA" becomes "On Develop". That happens once; after that, the QA's own statuses are kept.
+ */
+export function withCurrentQa<T extends { qa: SavedQaConfig }>(settings: T): Omit<T, 'qa'> & { qa: QaConfig } {
   const skills = { ...settings.qa.skills };
   for (const [kind, renames] of Object.entries(LEGACY_SKILLS) as [keyof QaConfig['skills'], Record<string, string>][]) {
     skills[kind] = renames[skills[kind]] ?? skills[kind];
   }
-  return { ...settings, qa: { ...settings.qa, skills } };
+  const savedBefore128 = settings.qa.tcStatus === undefined;
+  const sites = savedBefore128
+    ? settings.qa.sites.map((site) => (sameStatus(site.jiraStatus, OLD_TESTING_STATUS) ? { ...site, jiraStatus: TESTING_STATUS } : site))
+    : settings.qa.sites;
+  const tcStatus = settings.qa.tcStatus ?? TESTING_STATUS;
+  return { ...settings, qa: { ...settings.qa, skills, sites, tcStatus } };
 }
 
 const sameStatus = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -47,7 +67,7 @@ export const siteForStatus = (status: string, qa: QaConfig): QaSite | undefined 
 
 export const canOrchestrate = (status: string, qa: QaConfig): boolean => siteForStatus(status, qa) !== undefined;
 
-/** Jira statuses ready for the orchestrator, for display ("On QA or On Staging"). */
+/** Jira statuses ready for the orchestrator, for display ("On Develop or On Staging"). */
 export const readyStatuses = (qa: QaConfig): string[] => qa.sites.map((s) => s.jiraStatus).filter((s) => s.trim() !== '');
 
 export const findSite = (id: unknown, qa: QaConfig): QaSite | undefined =>

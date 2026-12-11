@@ -12,8 +12,8 @@ import { startServer } from './helpers';
 const jira: typeof fetch = async () =>
   Response.json({
     issues: [
-      ['AVM-11', 'On QA', 'Medium', '2026-11-01T10:00:00.000-0500'],
-      ['AVM-12', 'On QA', 'Highest', '2026-11-20T10:00:00.000-0500'],
+      ['AVM-11', 'On Develop', 'Medium', '2026-11-01T10:00:00.000-0500'],
+      ['AVM-12', 'On Develop', 'Highest', '2026-11-20T10:00:00.000-0500'],
       ['AVM-13', 'On Staging', 'Low', '2026-11-05T10:00:00.000-0500'],
       ['AVM-14', 'Test', 'High', '2026-11-05T10:00:00.000-0500'],
     ].map(([key, status, priority, created]) => ({

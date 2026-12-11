@@ -20,13 +20,13 @@ describe('Ticket status colors', () => {
   };
 
   it('a status configured for a site takes that site\'s color, whatever its name', () => {
-    expect([ticketTone('On QA', qa), ticketTone('on staging', qa)]).toEqual(['prog', 'stage']);
+    expect([ticketTone('On Develop', qa), ticketTone('on staging', qa)]).toEqual(['prog', 'stage']);
     expect([ticketTone('Ready for Test', renamed), ticketTone('Ready for Release', renamed), ticketTone('Awaiting UAT', renamed)]).toEqual(['prog', 'stage', 'prog']);
   });
 
   it('a status no site uses is muted, or done / blocked by its name', () => {
     // The old names, after renaming them in the settings: no longer ready for the orchestrator.
-    expect([ticketTone('On QA', renamed), ticketTone('On Staging', renamed), ticketTone('Test', qa)]).toEqual(['muted', 'muted', 'muted']);
+    expect([ticketTone('On Develop', renamed), ticketTone('On Staging', renamed), ticketTone('Test', qa)]).toEqual(['muted', 'muted', 'muted']);
     expect([ticketTone('Passed QA', qa), ticketTone('Done', qa), ticketTone('Blocked', qa)]).toEqual(['ok', 'ok', 'bad']);
   });
 });

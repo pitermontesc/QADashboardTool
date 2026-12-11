@@ -247,10 +247,10 @@ const counts = (def: ReportDef) => {
 
 /** Demo tickets; `created` is how many days before "now" each one was created. */
 const DEMO_TICKET_DEFS: Array<Omit<JiraTicket, 'created' | 'epic' | 'blockedBy'> & Partial<Pick<JiraTicket, 'epic' | 'blockedBy'>> & { ageDays: number }> = [
-  { key: 'AVM-7057', summary: 'Multi-shop customers with accounting disabled are unable to edit customers', status: 'On QA', type: 'Bug', priority: 'High', ageDays: 9, epic: 'AVM-7000' },
-  { key: 'AVM-7061', summary: 'Work order totals ignore shop-level tax overrides', status: 'On QA', type: 'Story', priority: 'Medium', ageDays: 14, epic: 'AVM-7000' },
+  { key: 'AVM-7057', summary: 'Multi-shop customers with accounting disabled are unable to edit customers', status: 'On Develop', type: 'Bug', priority: 'High', ageDays: 9, epic: 'AVM-7000' },
+  { key: 'AVM-7061', summary: 'Work order totals ignore shop-level tax overrides', status: 'On Develop', type: 'Story', priority: 'Medium', ageDays: 14, epic: 'AVM-7000' },
   { key: 'AVM-7064', summary: 'Vendor import keeps duplicated contacts after mass update', status: 'On Staging', type: 'Story', priority: 'Medium', ageDays: 21 },
-  { key: 'AVM-7068', summary: 'Purchase order PDF misses the vendor address', status: 'On QA', type: 'Bug', priority: 'Highest', ageDays: 3 },
+  { key: 'AVM-7068', summary: 'Purchase order PDF misses the vendor address', status: 'On Develop', type: 'Bug', priority: 'Highest', ageDays: 3 },
   { key: 'AVM-7072', summary: 'PM schedule shows the wrong next due date for hour meters', status: 'Test', type: 'Bug', priority: 'Low', ageDays: 6 },
 ];
 const demoTickets = (now: number): JiraTicket[] =>
@@ -363,7 +363,7 @@ export function seedDemoData(dataDir: string, lang: Lang = 'es', now = Date.now(
     version: 1,
     settings,
     runs: [...runs, ...seeded.map((s) => s.run)].sort((a, b) => a.createdAt - b.createdAt),
-    jira: { site: DEMO_SITE, email: 'qa@example.com', board: '', jql: 'status in ("On QA", "On Staging", "Test")', token: 'demo' },
+    jira: { site: DEMO_SITE, email: 'qa@example.com', board: '', jql: 'status in ("On Develop", "On Staging", "Test")', token: 'demo' },
     jiraCache: { tickets: demoTickets(now), fetchedAt: now, ok: true, error: null },
     automations: seeded.map((s) => s.automation),
   };
@@ -432,7 +432,7 @@ function demoJiraComment(key: string): AutomationDetails['jiraComment'] {
         description: `testomat.io TC: https://app.testomat.io/projects/avm/test/d3m0tc01\n\nSource ticket: ${key}`,
         assignee: DEMO_PEOPLE[0]!.accountId, fields: {}, relatesTo: key, linkType: 'Relates', ...state,
       },
-      { op: 'transition', key: '$tc1', to: 'On QA', ...state },
+      { op: 'transition', key: '$tc1', to: 'On Develop', ...state },
     ],
   };
 }
@@ -458,7 +458,7 @@ export const demoFetch: typeof fetch = async (input, init) => {
   if (method === 'PUT' && /^\/rest\/api\/2\/issue\/[^/]+(\/assignee)?$/.test(url.pathname)) return new Response(null, { status: 204 });
   if (/^\/rest\/api\/2\/issue\/[^/]+\/transitions$/.test(url.pathname)) {
     if (method === 'POST') return new Response(null, { status: 204 });
-    const to = ['In Progress', 'On QA', 'Passed QA', 'Blocked'];
+    const to = ['In Progress', 'On Develop', 'Passed QA', 'Blocked'];
     return Response.json({ transitions: to.map((name, i) => ({ id: String(21 + i * 20), name, to: { name } })) });
   }
   if (method === 'GET' && /^\/rest\/api\/2\/issue\/[^/]+$/.test(url.pathname)) {

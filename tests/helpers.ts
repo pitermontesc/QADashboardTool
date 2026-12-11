@@ -80,7 +80,7 @@ export const fakeJira: typeof fetch = async (input, init) => {
     const keys = Array.from({ length: 60 }, (_, i) => `AVM-${i + 1}`).slice(startAt, startAt + 50);
     return Response.json({
       total: 60,
-      issues: keys.map((key) => ({ key, fields: { summary: key, status: { name: 'On QA' }, issuetype: { name: 'Story' } } })),
+      issues: keys.map((key) => ({ key, fields: { summary: key, status: { name: 'On Develop' }, issuetype: { name: 'Story' } } })),
     });
   }
   if (url.pathname !== '/rest/api/3/search/jql') return new Response('{}', { status: 404 });
@@ -92,7 +92,7 @@ export const fakeJira: typeof fetch = async (input, init) => {
       {
         key: 'AVM-101',
         fields: {
-          summary: 'Work order totals', status: { name: 'On QA' }, issuetype: { name: 'Story' }, priority: { name: 'High' }, created: '2026-11-10T09:00:00.000-0500',
+          summary: 'Work order totals', status: { name: 'On Develop' }, issuetype: { name: 'Story' }, priority: { name: 'High' }, created: '2026-11-10T09:00:00.000-0500',
           parent: { key: 'AVM-100' },
           issuelinks: [
             { type: { name: 'Blocks', inward: 'is blocked by', outward: 'blocks' }, inwardIssue: { key: 'AVM-99' } },

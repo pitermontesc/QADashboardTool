@@ -96,7 +96,7 @@ describe('An expired session with a saved sign-in', () => {
   const tickets = ['AVM-1', 'AVM-2'];
   const jira: typeof fetch = async () =>
     Response.json({
-      issues: tickets.map((key) => ({ key, fields: { summary: key, status: { name: 'On QA' }, issuetype: { name: 'Bug' }, priority: { name: 'High' }, created: new Date().toISOString() } })),
+      issues: tickets.map((key) => ({ key, fields: { summary: key, status: { name: 'On Develop' }, issuetype: { name: 'Bug' }, priority: { name: 'High' }, created: new Date().toISOString() } })),
     });
   const EXPIRED = 'La sesion SSO de test.alpinedatasolutions.com expiro y la corrida no tiene credenciales.';
 
