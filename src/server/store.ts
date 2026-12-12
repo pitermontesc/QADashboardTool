@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_JQL, defaultSettings, guessLang, localizeTypes } from '../shared/defaults.js';
-import { type SavedQaConfig, withCurrentQa } from '../shared/orchestrator.js';
+import { type SavedQaConfig, withCurrentQa, withRenamedStatus } from '../shared/orchestrator.js';
 import { automationTitle, runText, titleSubject } from './automation.js';
 import { AppLog, appLog } from './log.js';
 import { savedWarning } from './schemas.js';
@@ -39,7 +39,12 @@ interface StoreData {
    * else must not bring their team identity.
    */
   team: { folder: string; name: string; memberId: string };
+  /** One-time changes already made to this file, so a value the QA sets afterwards is kept. */
+  renames?: string[];
 }
+
+/** v1.28.1: "On QA" in the saved JQL becomes "On Develop" (v1.28.0 renamed it only in the sites). */
+const JQL_STATUS_RENAME = 'jql-on-develop';
 
 /** How many dropped runs are remembered to show why. */
 const MAX_SKIPPED = 20;
@@ -96,6 +101,7 @@ export class Store {
   ) {
     this.backupsDir = path.join(path.dirname(file), 'backups');
     this.data = this.load();
+    this.renameStatusInJql();
     this.log.hide(this.data.jira.token);
     this.reclassifyCaveats();
     // Data from earlier versions may have app texts in the other language.
@@ -115,6 +121,17 @@ export class Store {
       if (run.title.endsWith(' · GO')) run.title = `${run.title} W/C`;
       run.notes = run.notes.replace(/^(Veredicto|Verdict) GO\./, '$1 GO W/C.');
     }
+  }
+
+  /** Jira renamed "On QA" to "On Develop": a JQL that still names it fails, so it is renamed there once. */
+  private renameStatusInJql(): void {
+    const done = this.data.renames ?? [];
+    if (done.includes(JQL_STATUS_RENAME)) return;
+    const jql = withRenamedStatus(this.data.jira.jql);
+    this.data.renames = [...done, JQL_STATUS_RENAME];
+    if (jql === this.data.jira.jql) return;
+    this.data.jira = { ...this.data.jira, jql };
+    this.persist();
   }
 
   /** Default types and app-generated titles and notes in the current language (leaves user edits alone). */

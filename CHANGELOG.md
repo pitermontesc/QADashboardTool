@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.28.1] - 2026-12-11
+
+### Fixed
+- **No tickets loaded after the update when the Jira filter named "On QA".** Jira now rejects any JQL with that status ("The value 'On QA' does not exist for the field 'status'"), and v1.28.0 renamed it only in the sites, not in **Extra JQL** (`status in ("On QA", "On Staging")`, as the guide suggested). The app now changes "On QA" to "On Develop" there too, once; a JQL you write afterwards is kept.
+
 ## [1.28.0] - 2026-12-11
 
 ### Changed

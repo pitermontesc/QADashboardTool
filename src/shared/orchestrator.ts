@@ -5,6 +5,12 @@ import type { QaConfig, QaSite } from './types.js';
  * "On QA" in December 2026 (status id 10277; the board column may show a longer label).
  */
 export const TESTING_STATUS = 'On Develop';
+/**
+ * A saved JQL with the status's old name: Jira rejects the whole query ("The value 'On QA' does not
+ * exist for the field 'status'"), so no ticket loads. The quoted name becomes the new one.
+ */
+export const withRenamedStatus = (jql: string): string => jql.replace(/(["'])\s*on qa\s*\1/gi, `"${TESTING_STATUS}"`);
+
 /** A QA config as saved: before v1.28.0 it had no [TC] status. */
 export type SavedQaConfig = Omit<QaConfig, 'tcStatus'> & { tcStatus?: string };
 /** The name that status had before. */

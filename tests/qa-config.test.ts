@@ -180,6 +180,17 @@ describe('Data saved before this version', () => {
     expect(new Store(file).getState().settings.qa).toMatchObject({ sites: [{ id: 'qa', jiraStatus: 'On QA' }, { id: 'stg' }], tcStatus: 'In Test' });
   });
 
+  it('a saved JQL that names "On QA" (Jira rejects it now) names "On Develop", once, even if v1.28.0 already saved the settings', () => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), 'qa-dash-')), 'qa-tests.json');
+    const jira = { site: 'https://example.atlassian.net', email: 'qa@example.com', board: '', token: 't' };
+    writeFileSync(file, JSON.stringify({ version: 1, settings: { ...before128('On Develop'), qa: defaultQaConfig() }, runs: [], jira: { ...jira, jql: `status in ("On QA", 'on qa', "On Staging") AND summary ~ "On QA bug"` } }));
+    const store = new Store(file);
+    expect(store.getState().jira.jql).toBe(`status in ("On Develop", "On Develop", "On Staging") AND summary ~ "On QA bug"`);
+    // A JQL the QA writes afterwards is theirs, also after a restart.
+    store.saveJiraConfig({ ...jira, jql: 'status = "On QA"' });
+    expect(new Store(file).getState().jira.jql).toBe('status = "On QA"');
+  });
+
   it('importing a backup from before v1.28.0 validates a ticket in "On Develop" on QA', async () => {
     const prompts: string[] = [];
     const srv = await startServer({
