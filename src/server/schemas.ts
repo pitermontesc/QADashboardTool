@@ -1,6 +1,6 @@
 import { parseJiraBoardUrl } from '../shared/jiraBoard.js';
 import { z } from 'zod';
-import { LANGUAGES, RESULTS, STEP_STATUSES, THEMES, VERDICTS, type JiraStep } from '../shared/types.js';
+import { HTTP_METHODS, LANGUAGES, RESULTS, SCENARIO_COVERAGE, SCENARIO_PRIORITIES, STEP_STATUSES, THEMES, VERDICTS, type JiraStep } from '../shared/types.js';
 import { defaultQaConfig } from '../shared/orchestrator.js';
 import { DEFAULT_DAILY_GOAL } from '../shared/defaults.js';
 
@@ -52,6 +52,45 @@ const isRealDate = (value: string): boolean => {
   const date = new Date(Date.UTC(y, m - 1, d));
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
 };
+
+const text = (max: number) => z.string().trim().max(max).default('');
+
+export const scenarioInputSchema = z.object({
+  module: z.string().trim().min(1, 'The scenario needs a module').max(80),
+  title: z.string().trim().min(1, 'The scenario needs a title').max(200),
+  priority: z.enum(SCENARIO_PRIORITIES),
+  kind: z.enum(['read', 'write']),
+  goal: text(2000),
+  preconditions: text(2000),
+  steps: z.array(z.string().trim().min(1).max(500)).max(50).default([]),
+  requests: z
+    .array(
+      z.object({
+        method: z.enum(HTTP_METHODS),
+        path: z.string().trim().min(1, 'Each API call needs a path').max(300),
+        notes: text(1000),
+        baselineMs: z.number().int().min(0).max(3_600_000).nullable().default(null),
+        sizeKb: z.number().min(0).max(10_000_000).nullable().default(null),
+        captured: z.boolean().default(true),
+      }),
+    )
+    .max(100)
+    .default([]),
+  testData: text(2000),
+  load: text(500),
+  sla: text(200),
+  coverage: z.enum(SCENARIO_COVERAGE).default('none'),
+  script: text(500),
+  notes: text(4000),
+});
+
+export const scenarioModulesSchema = z.object({ modules: z.array(z.string().trim().max(80)).max(200) });
+export const scenarioReviewSchema = z.object({ notes: text(2000) });
+export const scenarioImportSchema = z.object({
+  items: z.array(scenarioInputSchema).max(1000),
+  modules: z.array(z.string().trim().max(80)).max(200).default([]),
+  mode: z.enum(['merge', 'replace']).default('merge'),
+});
 
 export const runInputSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date').refine(isRealDate, 'Invalid date'),

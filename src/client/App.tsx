@@ -21,6 +21,8 @@ import { RunForm } from './components/RunForm';
 import { RunsView } from './components/RunsView';
 import { SettingsView } from './components/SettingsView';
 import { TeamView } from './components/TeamView';
+import { ScenariosView } from './components/ScenariosView';
+import { reviewStatus } from '../shared/scenarios';
 import { Icon, type IconName } from './components/icons';
 import { RavnLogo } from './components/RavnLogo';
 import { Kbd, MOD } from './components/ui';
@@ -29,17 +31,19 @@ import { KIND_LABEL, elapsedMin, reportIn } from './components/Automations';
 /** How often the result of a running smoke or regression is polled. */
 const AUTOMATION_POLL_MS = 10_000;
 
-type Tab = 'dash' | 'runs' | 'config' | 'team';
+type Tab = 'dash' | 'runs' | 'config' | 'team' | 'scenarios';
 const TABS: ReadonlyArray<{ id: Tab; icon: IconName; key: string }> = [
   { id: 'dash', icon: 'dashboard', key: '1' },
   { id: 'runs', icon: 'list', key: '2' },
   { id: 'config', icon: 'settings', key: '3' },
   { id: 'team', icon: 'team', key: '4' },
+  { id: 'scenarios', icon: 'gauge', key: '5' },
 ];
 
 const TEXT = {
   es: {
-    tabs: { dash: 'Dashboard', runs: 'Registros', config: 'Tipos y ajustes', team: 'Equipo' } as Record<Tab, string>,
+    tabs: { dash: 'Dashboard', runs: 'Registros', config: 'Tipos y ajustes', team: 'Equipo', scenarios: 'Escenarios' } as Record<Tab, string>,
+    reviewDue: 'Toca la revisión quincenal de los escenarios',
     unexpected: 'Error inesperado',
     demoBadge: 'Demo: datos de ejemplo. Jira y Claude están simulados; nada se publica ni se guarda en tus datos.',
     openFailed: 'No se pudo abrir la app:',
@@ -80,7 +84,8 @@ const TEXT = {
     themeTitle: (current: string, next: string) => `Tema: ${current}. Pulsa para cambiar a ${next}.`,
   },
   en: {
-    tabs: { dash: 'Dashboard', runs: 'Runs', config: 'Types & settings', team: 'Team' } as Record<Tab, string>,
+    tabs: { dash: 'Dashboard', runs: 'Runs', config: 'Types & settings', team: 'Team', scenarios: 'Scenarios' } as Record<Tab, string>,
+    reviewDue: 'The two-weekly scenario review is due',
     unexpected: 'Unexpected error',
     demoBadge: 'Demo: sample data. Jira and Claude are simulated; nothing is posted or saved to your data.',
     openFailed: 'The app could not open:',
@@ -186,6 +191,8 @@ export function App() {
   // app reads them off the page for the Dock badge and progress bar (as it does with the language).
   const clock = useNow(15_000);
   const waiting = state ? waitingCount(state, clock) : 0;
+  // Scenarios from a server older than v1.30.0 (a browser tab left open across an update) have none.
+  const scenariosDue = state?.scenarios ? state.scenarios.items.length > 0 && reviewStatus(state.scenarios.reviews, clock).due : false;
   const progress = state ? runProgress(state, clock) : null;
   const baseTitle = useRef(document.title);
   useEffect(() => {
@@ -346,7 +353,7 @@ export function App() {
       if (document.querySelector('dialog[open]')) return;
       const mod = event.metaKey || event.ctrlKey;
       // On desktop the menu already handles ⌘N, ⌘1… (they never reach here); in the browser they do.
-      if (mod && /^[1-4]$/.test(event.key)) {
+      if (mod && /^[1-5]$/.test(event.key)) {
         event.preventDefault();
         commands.current(`tab:${TABS[Number(event.key) - 1]!.id}`);
       } else if (mod && (event.key === 'k' || event.key === 'K')) {
@@ -700,6 +707,7 @@ export function App() {
             >
               <Icon name={item.icon} />
               {t.tabs[item.id]}
+              {item.id === 'scenarios' && scenariosDue && <i className="tab-dot" role="img" aria-label={t.reviewDue} title={t.reviewDue} />}
             </button>
           ))}
         </nav>
@@ -779,6 +787,14 @@ export function App() {
             onDuplicate={(run) => openForm({ ...toInput(run), date: toYmd(new Date()) })}
             onDelete={deleteRun}
             onOpenReport={(a) => setReportId(a.id)}
+          />
+        )}
+        {tab === 'scenarios' && (
+          <ScenariosView
+            scenarios={state.scenarios}
+            onChange={(scenarios) => setState((s) => (s ? { ...s, scenarios } : s))}
+            onNotice={notify}
+            onError={notifyError}
           />
         )}
         {tab === 'team' && (

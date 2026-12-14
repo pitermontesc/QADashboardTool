@@ -484,6 +484,76 @@ export interface SetupState {
   skills: SkillCheck[];
 }
 
+export const SCENARIO_PRIORITIES = ['critical', 'high', 'medium'] as const;
+/** How much a scenario matters for the app's users: critical first. */
+export type ScenarioPriority = (typeof SCENARIO_PRIORITIES)[number];
+export const SCENARIO_COVERAGE = ['none', 'in-progress', 'scripted'] as const;
+/** Whether a performance script covers it: none yet, being written, or done. */
+export type ScenarioCoverage = (typeof SCENARIO_COVERAGE)[number];
+export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
+export type HttpMethod = (typeof HTTP_METHODS)[number];
+
+/** One API call a scenario makes, as a performance script needs it. */
+export interface ScenarioRequest {
+  method: HttpMethod;
+  /** Path with its variables in braces: /api/work-order-details/{workOrderId}. */
+  path: string;
+  /** Parameters, body or anything the script needs to know. */
+  notes: string;
+  /** What it took when it was measured (ms, KB); null if not measured. */
+  baselineMs: number | null;
+  sizeKb: number | null;
+  /** Seen in the app's traffic; false when it is still to be captured (write flows). */
+  captured: boolean;
+}
+
+/** A critical or main flow of the app under test, written so any QA can follow it and script it. */
+export interface ScenarioInput {
+  /** Module of the app under test (Work Orders, Reports…). */
+  module: string;
+  title: string;
+  priority: ScenarioPriority;
+  /** Reads data only, or creates or changes it. */
+  kind: 'read' | 'write';
+  /** Why it matters. */
+  goal: string;
+  preconditions: string;
+  /** What the user does, one step per item. */
+  steps: string[];
+  requests: ScenarioRequest[];
+  testData: string;
+  /** Expected load: users, iterations, think time. */
+  load: string;
+  /** Target response time, for example "p95 < 2 s". */
+  sla: string;
+  coverage: ScenarioCoverage;
+  /** Where the script is (path or link); empty while there is none. */
+  script: string;
+  notes: string;
+}
+
+export interface Scenario extends ScenarioInput {
+  id: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** A review of the scenarios against the app (every two weeks). */
+export interface ScenarioReview {
+  at: number;
+  /** Who did it (the team name of this app; empty if none). */
+  by: string;
+  notes: string;
+}
+
+export interface ScenariosState {
+  items: Scenario[];
+  /** Modules of the app under test the scenarios must cover, for the coverage map. */
+  modules: string[];
+  /** Newest first. */
+  reviews: ScenarioReview[];
+}
+
 export interface AppState {
   settings: Settings;
   runs: TestRun[];
@@ -501,6 +571,8 @@ export interface AppState {
   update: UpdateState | null;
   /** The team folder this app shares in. */
   team: TeamState;
+  /** Critical scenarios of the app under test, for performance scripts. */
+  scenarios: ScenariosState;
 }
 
 export interface Backup extends Settings {

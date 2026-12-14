@@ -27,6 +27,7 @@ The UI can be switched between English and Spanish (see [Language: English or Sp
    - [Claude assistant](#claude-assistant)
 6. [Read the dashboard](#6-read-the-dashboard)
    - [Team view](#team-view)
+   - [Critical scenarios](#critical-scenarios)
 7. [Search, edit, duplicate and delete runs](#7-search-edit-duplicate-and-delete-runs)
 8. [Customize test types and environments](#8-customize-test-types-and-environments)
 9. [Backup and export](#9-backup-and-export)
@@ -498,6 +499,21 @@ A teammate's running and queued runs count while their file is less than 2 hours
 
 The view refreshes every minute and with **Refresh**. **Change folder or name** moves your file to another folder; **Leave the team** takes it out of the folder (your data on this Mac does not change). A file that cannot be read (for example, one still syncing) is listed under **Files that could not be read**.
 
+### Critical scenarios
+
+The **Scenarios** view (`⌘5`) keeps the critical and main flows of the app under test, written so any QA understands them and can turn them into performance scripts (JMeter, k6…). Each scenario has:
+
+- **Module**, **priority** (Critical, High, Medium) and **kind** (Read, or Write when it creates or changes data).
+- **Why it matters**, **preconditions** and the **user steps**, one per line.
+- The **API calls** it makes: method, path with its variables in braces (`/api/work-order-details/{workOrderId}`), parameters, and the time and size measured as a baseline. A call marked **to capture** is expected but was not seen in the traffic yet (usually write flows, which need a session allowed to create test data).
+- **Test data**, **expected load**, **SLA**, and whether a performance script covers it: **No script**, **Script in progress** or **Scripted**, with the script's path or link.
+
+**Coverage by module** shows every module the scenarios must cover (**Edit modules**: one per line, every module the app has): red for a module without scenarios, amber when some scenario has no finished script, green when all are scripted, and how many critical ones still lack a script. Click a module to filter the list.
+
+**Two-weekly review.** Every 14 days, check that the scenarios still cover the whole app: new modules or reports, flows that changed, new API calls. When you finish, **Mark review done**, with an optional note of what you checked or changed. When a review is due, the view says so and the **Scenarios** tab shows an amber dot.
+
+**Export and share.** **Markdown** writes a document to read or share with the team (coverage table and every scenario); **CSV for JMeter** writes one row per API call (scenario, method, path, notes, baseline, SLA, load), to build the test plan; **JSON** writes the catalog, and **Import** loads one into another QA's app: scenarios with the same module and title are updated, the rest are added. Scenarios are part of the data file, so the automatic copies keep them.
+
 ## 7. Search, edit, duplicate and delete runs
 
 The **Runs** view (`⌘2`) lists your whole history, from newest to oldest. It shows the first 100 runs; **Show 100 more**, under the table, adds the next ones:
@@ -638,6 +654,7 @@ They are also in the app's **File** and **View** menus.
 | `⌘2` | Runs |
 | `⌘3` | Types & settings |
 | `⌘4` | Team |
+| `⌘5` | Scenarios |
 | `⌘F` or `/` | Search runs |
 | `⌘R` | Refresh Jira tickets |
 | `⌘K` | Open or close the Claude assistant |

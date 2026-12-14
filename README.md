@@ -161,6 +161,11 @@ tests/       Statistics, API (real server on a temporary port) and UI (jsdom)
 | GET | `/api/state` | Settings, runs and Jira status, `setup`: what this Mac has for runs with Claude (null until the first check ends), and `team.claims`: the tickets teammates are validating, have queued or validated |
 | POST | `/api/runs` | Creates a run (`testMode: true` marks a rehearsal: listed, but left out of the dashboard's numbers) |
 | PUT / DELETE | `/api/runs/:id` | Edits or deletes a run |
+| POST | `/api/scenarios` | Creates a critical scenario of the app under test (module, priority, steps, API calls, load, SLA, script coverage) |
+| PUT / DELETE | `/api/scenarios/:id` | Edits or deletes a scenario |
+| PUT | `/api/scenario-modules` | Saves the modules the scenarios must cover (the coverage map) |
+| POST | `/api/scenario-reviews` | Records the two-weekly review of the scenarios, with optional notes |
+| POST | `/api/scenario-import` | Imports a scenario catalog: `merge` updates by module and title and adds the rest, `replace` drops the others |
 | PUT | `/api/settings` | Saves the settings: types, environments, ticket URL, language, theme, and sites & skills |
 | POST | `/api/import` | Replaces the data with a backup (and the QA reports, if the backup has them). A copy of the current data is kept first; 409 while a run is in progress or queued |
 | GET / POST | `/api/backups` | Lists the automatic copies of the data (`{dir, items}`, newest first; `dir` shows the home folder as `~`), or takes one now |

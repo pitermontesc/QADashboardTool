@@ -1,5 +1,6 @@
 import type {
   ActivityItem, AppState, AssistantReply, AssistantTurn, Automation, Backup, BackupList, JiraConfigInput, JiraState, Lang, QaPerson, QaProfile, QueueItem, TeamView, ReportBugEdit, SetupState, Settings, TestRun, TestRunInput,
+  Scenario, ScenarioInput, ScenariosState,
 } from '../shared/types';
 import type { ReportSpan, SavedReportList, WorkReportFile } from '../shared/workReport';
 import type { SiteLoginList, SiteLoginResult } from '../shared/siteLogin';
@@ -36,6 +37,13 @@ export const api = {
   createRun: (input: TestRunInput) => request<TestRun>('POST', '/api/runs', input),
   updateRun: (id: string, input: TestRunInput) => request<TestRun>('PUT', `/api/runs/${encodeURIComponent(id)}`, input),
   deleteRun: (id: string) => request<void>('DELETE', `/api/runs/${encodeURIComponent(id)}`),
+  createScenario: (input: ScenarioInput) => request<Scenario>('POST', '/api/scenarios', input),
+  updateScenario: (id: string, input: ScenarioInput) => request<Scenario>('PUT', `/api/scenarios/${encodeURIComponent(id)}`, input),
+  deleteScenario: (id: string) => request<void>('DELETE', `/api/scenarios/${encodeURIComponent(id)}`),
+  saveScenarioModules: (modules: string[]) => request<ScenariosState>('PUT', '/api/scenario-modules', { modules }),
+  reviewScenarios: (notes: string) => request<ScenariosState>('POST', '/api/scenario-reviews', { notes }),
+  importScenarios: (items: ScenarioInput[], modules: string[], mode: 'merge' | 'replace') =>
+    request<{ added: number; updated: number; state: ScenariosState }>('POST', '/api/scenario-import', { items, modules, mode }),
   saveSettings: (settings: Settings) => request<Settings>('PUT', '/api/settings', settings),
   importBackup: (backup: Backup) => request<AppState>('POST', '/api/import', backup),
   listBackups: () => request<BackupList>('GET', '/api/backups'),

@@ -26,6 +26,7 @@ import { claimFor, teamClaims } from '../shared/claims.js';
 import { VERDICTS_BY_KIND, automationTitle, handOffTcItems, jiraInstruction, reportInstruction, runForAutomation, type JiraLaunch } from './automation.js';
 import {
   automationResultSchema, backupSchema, type AutomationResult, jiraConfigSchema, reportBugsEditSchema, reportTranslationSchema, runInputSchema, settingsSchema,
+  scenarioImportSchema, scenarioInputSchema, scenarioModulesSchema, scenarioReviewSchema,
 } from './schemas.js';
 import { REPORT_SPANS, buildWorkReport, isEmptyReport, periodFileName, periodName, reportPeriod, workReportHtml, workReportText, type ReportPeriod, type WorkReport } from '../shared/workReport.js';
 import { listSavedReports, saveFinishedReports } from './workReports.js';
@@ -468,6 +469,37 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     const run = store.updateRun(String(req.params.id), parseRun(req.body));
     if (!run) throw new HttpError(404, 'That test run no longer exists');
     res.json(run);
+  });
+
+  // ── Critical scenarios of the app under test (for performance scripts) ──────────────────────
+  api.post('/scenarios', (req, res) => {
+    res.status(201).json(store.createScenario(scenarioInputSchema.parse(req.body)));
+  });
+
+  api.put('/scenarios/:id', (req, res) => {
+    const scenario = store.updateScenario(String(req.params.id), scenarioInputSchema.parse(req.body));
+    if (!scenario) throw new HttpError(404, 'That scenario no longer exists');
+    res.json(scenario);
+  });
+
+  api.delete('/scenarios/:id', (req, res) => {
+    if (!store.deleteScenario(String(req.params.id))) throw new HttpError(404, 'That scenario no longer exists');
+    res.status(204).end();
+  });
+
+  api.put('/scenario-modules', (req, res) => {
+    res.json(store.saveScenarioModules(scenarioModulesSchema.parse(req.body).modules));
+  });
+
+  api.post('/scenario-reviews', (req, res) => {
+    res.status(201).json(store.reviewScenarios(scenarioReviewSchema.parse(req.body).notes));
+  });
+
+  api.post('/scenario-import', (req, res) => {
+    const { items, modules, mode } = scenarioImportSchema.parse(req.body);
+    const result = store.importScenarios(items, modules, mode);
+    log.info('scenarios.import', { mode, added: result.added, updated: result.updated });
+    res.json(result);
   });
 
   api.delete('/runs/:id', (req, res) => {

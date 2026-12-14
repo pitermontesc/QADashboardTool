@@ -2,6 +2,14 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.30.0] - 2026-12-14
+
+### Added
+- **Critical scenarios, for performance scripts.** A new **Scenarios** view (`⌘5`) keeps the main flows of the app under test, written so any QA understands them: module, priority, kind (read or write), why it matters, preconditions, user steps, the API calls with their measured baseline (time and size, or *to capture*), test data, expected load, SLA, and whether a performance script covers it.
+  - **Coverage by module**: every module to cover, red without scenarios, amber with scenarios still unscripted, green when all are scripted.
+  - **Two-weekly review**: the view and the tab say when the 14 days are up; **Mark review done** records it with a note.
+  - **Export** to Markdown (to read and share), CSV with one row per API call (for JMeter) and JSON; **Import** merges a teammate's catalog.
+
 ## [1.29.0] - 2026-12-14
 
 ### Added

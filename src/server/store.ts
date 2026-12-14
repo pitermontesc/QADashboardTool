@@ -10,7 +10,9 @@ import { parseJiraBoardUrl } from '../shared/jiraBoard.js';
 import {
   LANGUAGES, type AppState, type Automation, type Backup, type BackupInfo, type JiraConnection, type JiraState, type JiraStep, type JiraTicket, type Lang,
   type QueueBatchDone, type QueueItem, type QueueState, type ReportBug, type ReportBugEdit, type ReportTranslation, type Settings, type TestRun, type TestRunInput,
+  type Scenario, type ScenarioInput, type ScenariosState,
 } from '../shared/types.js';
+import { MAX_SCENARIO_REVIEWS } from '../shared/scenarios.js';
 
 export interface JiraCredentials {
   site: string;
@@ -41,6 +43,8 @@ interface StoreData {
   team: { folder: string; name: string; memberId: string };
   /** One-time changes already made to this file, so a value the QA sets afterwards is kept. */
   renames?: string[];
+  /** Critical scenarios of the app under test (v1.30.0). */
+  scenarios: ScenariosState;
 }
 
 /** v1.28.1: "On QA" in the saved JQL becomes "On Develop" (v1.28.0 renamed it only in the sites). */
@@ -70,7 +74,11 @@ const emptyData = (): StoreData => ({
   reportKeys: {},
   queue: { items: [], paused: {}, skipped: [], finished: [] },
   team: { folder: '', name: '', memberId: randomUUID() },
+  scenarios: { items: [], modules: [], reviews: [] },
 });
+
+/** Same module and title (ignoring case and spaces): the same scenario, for an import that merges. */
+const scenarioKey = (s: Pick<ScenarioInput, 'module' | 'title'>): string => `${s.module.trim().toLowerCase()}\u0000${s.title.trim().toLowerCase()}`;
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 
@@ -152,6 +160,8 @@ export class Store {
       // Settings from before v1.9.0 have no language; before v1.17.2 the orchestrator skill had no prefix; before v1.28.0, no [TC] status.
       settings: withCurrentQa({ ...base.settings, ...saved.settings }),
       jira: { ...base.jira, ...saved.jira },
+      // Files from before v1.30.0 have no scenarios.
+      scenarios: { ...base.scenarios, ...saved.scenarios },
       // Tickets cached before v1.15.0 have no priority or creation date.
       jiraCache: {
         ...base.jiraCache,
@@ -320,7 +330,81 @@ export class Store {
       settings: this.data.settings, runs: this.data.runs, jira: this.getJiraState(), automations: this.data.automations, queue: this.data.queue,
       translating: 0, demo: false, setup: null, update: null,
       team: { folder: this.data.team.folder, name: this.data.team.name, ownFile: '', writtenAt: null, readAt: null, error: null, claims: [] },
+      scenarios: this.data.scenarios,
     };
+  }
+
+  createScenario(input: ScenarioInput): Scenario {
+    const now = Date.now();
+    const scenario: Scenario = { ...input, id: randomUUID(), createdAt: now, updatedAt: now };
+    this.data.scenarios = { ...this.data.scenarios, items: [...this.data.scenarios.items, scenario] };
+    this.persist();
+    return scenario;
+  }
+
+  updateScenario(id: string, input: ScenarioInput): Scenario | null {
+    const current = this.data.scenarios.items.find((s) => s.id === id);
+    if (!current) return null;
+    const scenario: Scenario = { ...input, id, createdAt: current.createdAt, updatedAt: Date.now() };
+    this.data.scenarios = { ...this.data.scenarios, items: this.data.scenarios.items.map((s) => (s.id === id ? scenario : s)) };
+    this.persist();
+    return scenario;
+  }
+
+  deleteScenario(id: string): boolean {
+    const items = this.data.scenarios.items.filter((s) => s.id !== id);
+    if (items.length === this.data.scenarios.items.length) return false;
+    this.data.scenarios = { ...this.data.scenarios, items };
+    this.persist();
+    return true;
+  }
+
+  /** The modules the scenarios must cover (the coverage map), without blanks or repeats. */
+  saveScenarioModules(modules: string[]): ScenariosState {
+    const seen = new Set<string>();
+    const clean = modules.map((m) => m.trim()).filter((m) => m && !seen.has(m.toLowerCase()) && seen.add(m.toLowerCase()));
+    this.data.scenarios = { ...this.data.scenarios, modules: clean };
+    this.persist();
+    return this.data.scenarios;
+  }
+
+  /** Records a review of the scenarios against the app, newest first. */
+  reviewScenarios(notes: string, at = Date.now()): ScenariosState {
+    const review = { at, by: this.data.team.name, notes };
+    this.data.scenarios = { ...this.data.scenarios, reviews: [review, ...this.data.scenarios.reviews].slice(0, MAX_SCENARIO_REVIEWS) };
+    this.persist();
+    return this.data.scenarios;
+  }
+
+  /**
+   * Imports a catalog (from a teammate's export). Merge updates the scenarios with the same module
+   * and title and adds the rest; replace drops the current ones. Modules are added to the list.
+   */
+  importScenarios(items: ScenarioInput[], modules: string[], mode: 'merge' | 'replace'): { added: number; updated: number; state: ScenariosState } {
+    const now = Date.now();
+    const current = mode === 'replace' ? [] : this.data.scenarios.items;
+    const byKey = new Map(current.map((s) => [scenarioKey(s), s]));
+    let added = 0;
+    let updated = 0;
+    const next = [...current];
+    for (const input of items) {
+      const existing = byKey.get(scenarioKey(input));
+      if (existing) {
+        const scenario: Scenario = { ...input, id: existing.id, createdAt: existing.createdAt, updatedAt: now };
+        next[next.indexOf(existing)] = scenario;
+        byKey.set(scenarioKey(input), scenario);
+        updated++;
+      } else {
+        const scenario: Scenario = { ...input, id: randomUUID(), createdAt: now, updatedAt: now };
+        next.push(scenario);
+        byKey.set(scenarioKey(input), scenario);
+        added++;
+      }
+    }
+    const allModules = mode === 'replace' ? modules : [...this.data.scenarios.modules, ...modules];
+    this.data.scenarios = { ...this.data.scenarios, items: next };
+    this.saveScenarioModules(allModules);
+    return { added, updated, state: this.data.scenarios };
   }
 
   getTeamConfig(): StoreData['team'] {
