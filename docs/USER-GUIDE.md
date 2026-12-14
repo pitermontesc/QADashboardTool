@@ -45,6 +45,8 @@ The UI can be switched between English and Spanish (see [Language: English or Sp
 2. The first time, macOS says it cannot verify the app, because the app is not signed. Click **Done**, open **System Settings → Privacy & Security**, scroll to the message about "QA Dashboard" and click **Open Anyway**, then confirm with your password. After that, a double-click is enough. (An app you packed yourself from the code opens directly.)
 3. To keep it at hand: with the app open, right-click its Dock icon → **Options → Keep in Dock**.
 
+In the Dock, the app's icon shows how many tickets wait for you (the ones **Validate all** selects by default), and a progress bar while Claude runs a validation, smoke or regression: elapsed time over the usual duration of that kind of run, held at 95 % until it finishes. In the browser, the tab title starts with the same count, for example "(3) QA Test Dashboard".
+
 If someone gave you `QA Dashboard.app` directly, start at step 1 with it.
 
 **If you have the project code** (you need Node.js 20 or later):
@@ -371,7 +373,7 @@ The dashboard also shows them in the **Automated QA runs** section:
 !["Automated QA runs" section: smoke running on STG, AVM-7061 orchestrator PASSED W/F, QA smoke GO and regression NO-GO](img/20-automated-qa-runs.png)
 
 - **Running**: Claude is still working in the background. The app checks every 10 seconds whether there is a result, without you having to reload.
-- **With a verdict** (GO, GO W/C, NO-GO, BLOCKED, PASSED, PASSED W/F, FAILED; GO W/C and PASSED W/F in yellow, since they pass with something to review): Claude finished and reported the cases, the bugs, a short summary and, if there is one, the link to the report, epic or comment (↗ icon). The app notifies you with, for example, "Smoke STG: GO" and, in the desktop app, with a system notification.
+- **With a verdict** (GO, GO W/C, NO-GO, BLOCKED, PASSED, PASSED W/F, FAILED; GO W/C and PASSED W/F in yellow, since they pass with something to review): Claude finished and reported the cases, the bugs, a short summary and, if there is one, the link to the report, epic or comment (↗ icon). The app notifies you with, for example, "Smoke STG: GO" and, in the desktop app, with a system notification; clicking it opens that run's QA report.
 - **No result**: more than 12 hours passed without a report. Click the **×** to stop and dismiss it: its "In progress" run is removed too.
 
 If Claude finishes without sending the result (for example, because it failed or was cut off), the app closes the run as **BLOCKED** with its last message, so it never stays "running". A run that goes over 4 hours stops on its own.
@@ -432,7 +434,11 @@ It uses Claude Code with your session, like the runs: no API key needed. Each an
 
 From top to bottom:
 
-**Greeting and today's summary.** The runs, cases and bugs you have logged today.
+**Greeting and Your day.** Three blocks under the greeting:
+
+- **Daily goal**: a ring that fills with the runs you log today, toward your goal (3 a day unless you change it in **Types & settings → Daily goal**), with today's cases and bugs. Runs in test mode do not count.
+- **Streak**: days in a row with at least one run, and your longest one. A working day without runs breaks it; a weekend never does, and a weekend day with runs adds to it. Today without runs yet does not break it: you have until the end of the day.
+- **Next step**: the ticket **Validate all** would pick first (STG before QA, by priority, never validated and with no teammate on it), with why, and a **Validate** button that runs the orchestrator on it. If no ticket is ready for the orchestrator, it offers to log a test for a ticket without runs; if nothing is waiting, it says you are all caught up.
 
 **Tickets to test.** See section 4.
 
@@ -447,6 +453,8 @@ From top to bottom:
 | **Pass rate** | Passed cases ÷ executed cases. If no run has cases, it is calculated with runs: Passed ÷ finished runs (not counting "In progress"). Green from 90%, amber from 70%, red below. |
 | **Bugs found** | Sum of the Bugs field; a bug that several reports list with the same Jira key counts once. |
 | **Time** | Sum of minutes, in hours. |
+
+Each KPI has a small chart of its value per day (7 and 30 days) or per week (90 days and All), and, except in **All**, how it moved against the period of the same length right before: in percent, or in points for the pass rate. Green is good news and red bad news; bugs and time are shown in gray, since more of either is neither. Nothing is shown when the previous period has no data. Under the KPIs, **Records**: your best week (Monday to Sunday) and your longest streak.
 
 Runs in test mode (tagged **Test mode** in Runs) are rehearsals: no KPI, chart or highlighted suite counts them, and a line under the KPIs says how many of the period were left out.
 
@@ -553,6 +561,8 @@ Changes are saved together with **Save sites & skills**; **Restore defaults** br
 Passwords are kept encrypted with a key macOS keeps in the Keychain for this app, in `site-logins.json` next to the data file. They never come back to the screen, are not in the backups or exports, and only work on this Mac and user account. This only works in the desktop app; **Delete** removes a site's sign-in.
 
 **Language.** English or Spanish (see [Language: English or Spanish](#language-english-or-spanish)).
+
+**Daily goal.** How many runs a day fill the **Your day** ring on the dashboard (1 to 50; 3 by default).
 
 **Appearance.** **Automatic** (follows the macOS light or dark mode), **Light** or **Dark**. You can also change it with the sun, moon or screen button in the header (each click moves to the next one) and, in the desktop app, from **View → Appearance**. The app window and menus follow the chosen theme.
 

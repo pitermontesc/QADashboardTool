@@ -1,6 +1,9 @@
 import type { Lang, Result, Settings } from './types.js';
 import { defaultQaConfig } from './orchestrator.js';
 
+/** Daily goal of the "Your day" ring when the settings have none (saved before v1.29.0). */
+export const DEFAULT_DAILY_GOAL = 3;
+
 export const PALETTE = [
   '#2f5bd8', '#8b5cf6', '#0e9aa7', '#e0672b', '#c2410c', '#be185d', '#4d7c0f',
   '#0369a1', '#a16207', '#6d28d9', '#0f766e', '#b91c1c', '#475569', '#9d174d',
@@ -51,6 +54,7 @@ export function defaultSettings(language: Lang = 'es'): Settings {
     language,
     theme: 'system',
     qa: defaultQaConfig(),
+    dailyGoal: DEFAULT_DAILY_GOAL,
   };
 }
 

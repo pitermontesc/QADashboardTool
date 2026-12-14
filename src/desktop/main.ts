@@ -263,14 +263,28 @@ function createWindow(url = URL_, demo = false): void {
   void win.loadURL(url);
 
   // When the UI language or theme changes (the page's lang and data-theme attributes), rebuild the menu.
-  // Only the main window drives this: the demo has its own settings.
+  // The page also says how many tickets wait for you and how far the running validation is
+  // (data-waiting, data-progress): the Dock shows them as a badge and a progress bar.
+  // Only the main window drives this: the demo has its own settings and data.
   if (demo) return;
+  let badge = '';
+  let bar = -1;
   const timer = setInterval(() => {
     if (win.isDestroyed()) return;
     win.webContents
-      .executeJavaScript('[document.documentElement.lang, document.documentElement.dataset.theme || "system"]')
+      .executeJavaScript('(() => { const d = document.documentElement; return [d.lang, d.dataset.theme || "system", d.dataset.waiting || "", d.dataset.progress || ""]; })()')
       .then((value: unknown) => {
-        const [pageLang, pageTheme] = Array.isArray(value) ? value : [];
+        const [pageLang, pageTheme, pageWaiting, pageProgress] = Array.isArray(value) ? value : [];
+        const nextBadge = dockBadge(pageWaiting);
+        if (nextBadge !== badge) {
+          badge = nextBadge;
+          app.dock?.setBadge(badge);
+        }
+        const nextBar = dockProgress(pageProgress);
+        if (nextBar !== bar) {
+          bar = nextBar;
+          win.setProgressBar(bar);
+        }
         let changed = false;
         if ((pageLang === 'es' || pageLang === 'en') && pageLang !== lang) {
           lang = pageLang;
@@ -286,6 +300,18 @@ function createWindow(url = URL_, demo = false): void {
       .catch(() => undefined);
   }, 1500);
   win.on('closed', () => clearInterval(timer));
+}
+
+/** The Dock badge for the page's waiting count: empty for none or anything that is not a count. */
+function dockBadge(value: unknown): string {
+  const n = typeof value === 'string' && /^\d{1,3}$/.test(value) ? Number(value) : 0;
+  return n > 0 ? String(n) : '';
+}
+
+/** The Dock progress (0–1) for the page's value; -1 removes the bar. */
+function dockProgress(value: unknown): number {
+  const n = typeof value === 'string' && value !== '' ? Number(value) : NaN;
+  return Number.isFinite(n) && n >= 0 && n <= 1 ? n : -1;
 }
 
 if (!app.requestSingleInstanceLock()) {

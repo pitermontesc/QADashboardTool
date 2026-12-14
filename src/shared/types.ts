@@ -78,6 +78,8 @@ export interface Settings {
   language: Lang;
   theme: Theme;
   qa: QaConfig;
+  /** Runs a day the "Your day" ring counts toward. */
+  dailyGoal: number;
 }
 
 export interface JiraTicket {

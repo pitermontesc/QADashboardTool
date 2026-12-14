@@ -1,5 +1,5 @@
 import { useMemo, useState, type ChangeEvent, type KeyboardEvent } from 'react';
-import { DEFAULT_JQL, colorForIndex } from '../../shared/defaults';
+import { DEFAULT_DAILY_GOAL, DEFAULT_JQL, colorForIndex } from '../../shared/defaults';
 import { parseJiraBoardUrl } from '../../shared/jiraBoard';
 import { BackupsCard } from './BackupsCard';
 import { WorkReportCard } from './WorkReportCard';
@@ -41,6 +41,8 @@ const TEXT = {
     envs: 'Ambientes', noEnvs: 'Sin ambientes', newEnv: 'Nuevo ambiente',
     language: 'Idioma', languageHint: 'Idioma de la app y de los reportes que escribe Claude.',
     theme: 'Apariencia', themeHint: 'Automático sigue el modo claro u oscuro de macOS.',
+    goal: 'Meta diaria', goalHint: 'Registros al día que llenan el anillo de «Tu día» en el Dashboard. Las ejecuciones en modo prueba no cuentan.',
+    goalLess: 'Bajar la meta', goalMore: 'Subir la meta', goalUnit: (n: number): string => (n === 1 ? 'registro al día' : 'registros al día'),
     themeNames: { system: 'Automático', light: 'Claro', dark: 'Oscuro' } as Record<Theme, string>,
     jira: 'Conexión con Jira', jiraHint: 'Tus tickets aparecen como tarjetas en el dashboard. El API token se guarda solo en esta máquina.',
     board: 'Board (opcional: pega el link del board, con o sin filtro)',
@@ -66,6 +68,8 @@ const TEXT = {
     envs: 'Environments', noEnvs: 'No environments', newEnv: 'New environment',
     language: 'Language', languageHint: 'Language of the app and of the reports Claude writes.',
     theme: 'Appearance', themeHint: 'Automatic follows the macOS light or dark mode.',
+    goal: 'Daily goal', goalHint: 'Runs a day that fill the “Your day” ring on the Dashboard. Runs in test mode do not count.',
+    goalLess: 'Lower the goal', goalMore: 'Raise the goal', goalUnit: (n: number): string => (n === 1 ? 'run a day' : 'runs a day'),
     themeNames: { system: 'Automatic', light: 'Light', dark: 'Dark' } as Record<Theme, string>,
     jira: 'Jira connection', jiraHint: 'Your tickets show up as cards on the dashboard. The API token is stored only on this machine.',
     board: 'Board (optional: paste the board link, with or without a filter)',
@@ -124,6 +128,7 @@ export function SettingsView({ state, jiraLoading, onSaveSettings, onSaveJira, o
     setJiraForm({ site: jira.site, email: jira.email, board: jira.board, jql: jira.jql, token: '' });
   }
 
+  const goal = settings.dailyGoal ?? DEFAULT_DAILY_GOAL;
   const usage = useMemo(() => {
     const counts = new Map<string, number>();
     for (const run of runs) counts.set(run.typeId, (counts.get(run.typeId) ?? 0) + 1);
@@ -266,6 +271,17 @@ export function SettingsView({ state, jiraLoading, onSaveSettings, onSaveJira, o
                   {t.themeNames[th]}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div className="card" style={{ marginBottom: 12 }}>
+            <h3>{t.goal}</h3>
+            <p className="hint">{t.goalHint}</p>
+            <div className="stepper">
+              <button className="btn small" aria-label={t.goalLess} disabled={goal <= 1} onClick={() => onSaveSettings({ ...settings, dailyGoal: goal - 1 })}>−</button>
+              <b className="stepper-val">{goal}</b>
+              <button className="btn small" aria-label={t.goalMore} disabled={goal >= 50} onClick={() => onSaveSettings({ ...settings, dailyGoal: goal + 1 })}>+</button>
+              <span className="hint">{t.goalUnit(goal)}</span>
             </div>
           </div>
 

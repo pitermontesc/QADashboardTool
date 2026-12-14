@@ -2,6 +2,7 @@ import { parseJiraBoardUrl } from '../shared/jiraBoard.js';
 import { z } from 'zod';
 import { LANGUAGES, RESULTS, STEP_STATUSES, THEMES, VERDICTS, type JiraStep } from '../shared/types.js';
 import { defaultQaConfig } from '../shared/orchestrator.js';
+import { DEFAULT_DAILY_GOAL } from '../shared/defaults.js';
 
 const count = z.number().int().min(0).nullable().default(null);
 
@@ -120,6 +121,8 @@ export const settingsSchema = z.object({
   language: z.enum(LANGUAGES).default('es'),
   theme: z.enum(THEMES).default('system'),
   qa: qaConfigSchema.default(defaultQaConfig),
+  // Missing in settings saved before v1.29.0.
+  dailyGoal: z.number().int().min(1, 'The daily goal is at least 1 run').max(50, 'The daily goal is at most 50 runs').default(DEFAULT_DAILY_GOAL),
 });
 
 export const backupSchema = settingsSchema

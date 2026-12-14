@@ -16,6 +16,9 @@ import { useLang, useText } from '../i18n';
 import { useNow } from '../useNow';
 import { Icon } from './icons';
 import { findType, JiraStatus, MOD, ResultPill, RunsTable, ticketTone } from './ui';
+import { TodayPanel } from './TodayPanel';
+import { bestWeek, bucketSummaries, change, dayStreak, nextStep, previousPeriod, type Change } from '../../shared/momentum';
+import { DEFAULT_DAILY_GOAL } from '../../shared/defaults';
 
 const PERIODS: readonly Period[] = [7, 30, 90, 0];
 
@@ -76,8 +79,6 @@ const TEXT = {
       n === 1
         ? 'Una ejecución en modo prueba no cuenta en estos números: sigue en Registros con su reporte.'
         : `${n} ejecuciones en modo prueba no cuentan en estos números: siguen en Registros con sus reportes.`,
-    todayRuns: (n: number): string => (n === 1 ? 'registro hoy' : 'registros hoy'),
-    cases: 'casos',
     summary: 'Resumen',
     noRunsOf: (name: string) => `Aún no hay ejecuciones de ${name}.`,
     countInPeriod: (n: number) => `${n} en el período`,
@@ -95,6 +96,10 @@ const TEXT = {
     byType: 'Por tipo de test',
     noneInPeriodRuns: 'Sin ejecuciones en el período.',
     latest: 'Últimos registros',
+    versus: (p: Period) => `vs ${p} días antes`,
+    records: 'Récords',
+    bestWeek: (n: number, from: string) => `mejor semana: ${n} ${n === 1 ? 'registro' : 'registros'} (semana del ${from})`,
+    bestStreak: (n: number) => `racha más larga: ${n} ${n === 1 ? 'día' : 'días'}`,
   },
   en: {
     period: (p: Period) => (p === 0 ? 'All' : `${p} days`),
@@ -152,8 +157,6 @@ const TEXT = {
       n === 1
         ? 'One run in test mode does not count in these numbers: it stays in Runs with its report.'
         : `${n} runs in test mode do not count in these numbers: they stay in Runs with their reports.`,
-    todayRuns: (n: number): string => (n === 1 ? 'run today' : 'runs today'),
-    cases: 'cases',
     summary: 'Summary',
     noRunsOf: (name: string) => `No ${name} runs yet.`,
     countInPeriod: (n: number) => `${n} in the period`,
@@ -171,6 +174,10 @@ const TEXT = {
     byType: 'By test type',
     noneInPeriodRuns: 'No runs in the period.',
     latest: 'Latest runs',
+    versus: (p: Period) => `vs the previous ${p} days`,
+    records: 'Records',
+    bestWeek: (n: number, from: string) => `best week: ${n} ${n === 1 ? 'run' : 'runs'} (week of ${from})`,
+    bestStreak: (n: number) => `longest streak: ${n} ${n === 1 ? 'day' : 'days'}`,
   },
 };
 type Text = typeof TEXT.es;
@@ -211,6 +218,43 @@ function Segments({ counts }: { counts: ResultCounts }) {
         <i key={r} style={{ flex: counts[r], background: RESULT_META[r].color }} title={`${resultLabel(r, lang)}: ${counts[r]}`} />
       ))}
     </>
+  );
+}
+
+/** Tiny chart of a KPI over the period's buckets: bars for counts, a line for the pass rate. */
+function Sparkline({ values, line }: { values: ReadonlyArray<number | null>; line?: boolean }) {
+  const nums = values.map((v) => v ?? 0);
+  const max = Math.max(1, ...nums);
+  const n = values.length;
+  if (n === 0) return null;
+  if (line) {
+    const points = values
+      .map((v, i) => (v === null ? null : `${((i + 0.5) / n) * 100},${26 - (v / 100) * 24}`))
+      .filter((p): p is string => p !== null);
+    return (
+      <svg className="spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
+        <polyline points={points.join(' ')} vectorEffect="non-scaling-stroke" />
+      </svg>
+    );
+  }
+  const w = 100 / n;
+  return (
+    <svg className="spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
+      {nums.map((v, i) => (
+        <rect key={i} x={i * w + w * 0.15} width={w * 0.7} y={28 - Math.max(v ? 2 : 0.6, (v / max) * 26)} height={Math.max(v ? 2 : 0.6, (v / max) * 26)} className={i === n - 1 ? 'last' : undefined} />
+      ))}
+    </svg>
+  );
+}
+
+/** "▲ +12 % vs 30 days before", colored by whether that direction is good for this KPI. */
+function Delta({ value, good, label }: { value: Change | null; good: 'up' | 'down' | null; label: string }) {
+  if (!value) return null;
+  const tone = value.direction === 'same' || good === null ? 'flat' : value.direction === good ? 'good' : 'bad';
+  return (
+    <div className={`delta ${tone}`}>
+      <span aria-hidden="true">{value.direction === 'up' ? '▲' : value.direction === 'down' ? '▼' : '●'}</span> {value.amount} <span className="delta-vs">{label}</span>
+    </div>
   );
 }
 
@@ -510,23 +554,53 @@ export function Dashboard({
       perTicket: countByTicket(runs),
       recent: sortRuns(runs).slice(0, 8),
       todayCount: todayRuns.length,
+      previous: previousPeriod(runs, period, today, bugKeys),
+      streak: dayStreak(runs, today),
+      bestWeek: bestWeek(runs),
     };
   }, [runs, period, today, todayYmd, lang, bugKeys]);
+  const series = useMemo(() => bucketSummaries(runs, view.buckets, bugKeys), [runs, view.buckets, bugKeys]);
+  const step = useMemo(() => nextStep(state, now), [state, now]);
 
-  const { summary } = view;
-  const kpis: Array<[label: string, value: string | number, sub: string, tone?: string]> = [
-    [t.kpiExecutions, summary.executions, t.today(view.todayCount)],
-    [t.kpiCases, summary.cases, `${summary.failed} failed · ${summary.blocked} blocked`],
-    [
-      'Pass rate',
-      summary.passRate === null ? '—' : `${summary.passRate}%`,
-      summary.passRateBasis === 'none'
+  const { summary, previous } = view;
+  interface Kpi {
+    label: string;
+    value: string | number;
+    sub: string;
+    tone?: string;
+    series: Array<number | null>;
+    line?: boolean;
+    change: Change | null;
+    /** Which direction is good news; null when neither is (more bugs found, more time). */
+    good: 'up' | 'down' | null;
+  }
+  const kpis: Kpi[] = [
+    {
+      label: t.kpiExecutions, value: summary.executions, sub: t.today(view.todayCount),
+      series: series.map((s) => s.executions), change: change(summary.executions, previous?.executions ?? null, 'percent'), good: 'up',
+    },
+    {
+      label: t.kpiCases, value: summary.cases, sub: `${summary.failed} failed · ${summary.blocked} blocked`,
+      series: series.map((s) => s.cases), change: change(summary.cases, previous?.cases ?? null, 'percent'), good: 'up',
+    },
+    {
+      label: 'Pass rate',
+      value: summary.passRate === null ? '—' : `${summary.passRate}%`,
+      sub: summary.passRateBasis === 'none'
         ? t.noData
         : t.passBasis(summary.passNumerator, summary.passDenominator, summary.passRateBasis === 'cases'),
-      summary.passRate === null ? undefined : summary.passRate >= 90 ? 'ok' : summary.passRate >= 70 ? 'warn' : 'bad',
-    ],
-    [t.kpiBugs, summary.bugs, summary.bugs ? t.inPeriod : t.noneInPeriod, summary.bugs ? 'bad' : undefined],
-    [t.kpiTime, `${(summary.minutes / 60).toFixed(1)} h`, `${summary.minutes} min`],
+      tone: summary.passRate === null ? undefined : summary.passRate >= 90 ? 'ok' : summary.passRate >= 70 ? 'warn' : 'bad',
+      series: series.map((s) => s.passRate), line: true,
+      change: change(summary.passRate, previous?.passRate ?? null, 'points'), good: 'up',
+    },
+    {
+      label: t.kpiBugs, value: summary.bugs, sub: summary.bugs ? t.inPeriod : t.noneInPeriod, tone: summary.bugs ? 'bad' : undefined,
+      series: series.map((s) => s.bugs), change: change(summary.bugs, previous?.bugs ?? null, 'percent'), good: null,
+    },
+    {
+      label: t.kpiTime, value: `${(summary.minutes / 60).toFixed(1)} h`, sub: `${summary.minutes} min`,
+      series: series.map((s) => s.minutes), change: change(summary.minutes, previous?.minutes ?? null, 'percent'), good: null,
+    },
   ];
   const maxByType = view.byType[0]?.total ?? 1;
   const daily = period === 7 || period === 30;
@@ -539,13 +613,20 @@ export function Dashboard({
           <h2>{greeting(new Date(now), lang)}</h2>
           <p className="hint cap">{longDate(new Date(now), lang)}</p>
         </div>
-        <div className="spacer" />
-        <div className="today">
-          <span><b>{view.todayCount}</b> {t.todayRuns(view.todayCount)}</span>
-          <span><b>{view.today.cases}</b> {t.cases}</span>
-          <span className={view.today.bugs ? 'text-bad' : ''}><b>{view.today.bugs}</b> bugs</span>
-        </div>
       </div>
+
+      <TodayPanel
+        runsToday={view.todayCount}
+        casesToday={view.today.cases}
+        bugsToday={view.today.bugs}
+        goal={settings.dailyGoal ?? DEFAULT_DAILY_GOAL}
+        streak={view.streak}
+        step={step}
+        launching={launching}
+        now={now}
+        onOrchestrate={(ticket) => onOrchestrate(ticket)}
+        onTicket={onTicket}
+      />
 
       <SetupBanner setup={state.setup} onOpenSettings={onOpenSettings} />
 
@@ -588,14 +669,27 @@ export function Dashboard({
       </div>
 
       <div className="kpis">
-        {kpis.map(([label, value, sub, tone]) => (
-          <div key={label} className="card kpi">
-            <div className="lbl">{label}</div>
-            <div className={`val${tone ? ` text-${tone}` : ''}`}>{value}</div>
-            <div className="sub">{sub || ' '}</div>
+        {kpis.map((kpi) => (
+          <div key={kpi.label} className="card kpi">
+            <div className="lbl">{kpi.label}</div>
+            <div className="kpi-row">
+              <div className={`val${kpi.tone ? ` text-${kpi.tone}` : ''}`}>{kpi.value}</div>
+              <Sparkline values={kpi.series} line={kpi.line} />
+            </div>
+            {period !== 0 && <Delta value={kpi.change} good={kpi.good} label={t.versus(period)} />}
+            <div className="sub">{kpi.sub || ' '}</div>
           </div>
         ))}
       </div>
+      {(view.bestWeek || view.streak.best > 0) && (
+        <p className="hint records">
+          <span className="records-label">{t.records}</span>
+          {[
+            view.bestWeek ? t.bestWeek(view.bestWeek.runs, formatDmy(view.bestWeek.from, lang)) : '',
+            view.streak.best > 0 ? t.bestStreak(view.streak.best) : '',
+          ].filter(Boolean).join(' · ')}
+        </p>
+      )}
       {view.rehearsals > 0 && <p className="hint rehearsals">{t.rehearsals(view.rehearsals)}</p>}
 
       {majors.length > 0 && (

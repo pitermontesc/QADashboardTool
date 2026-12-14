@@ -2,6 +2,13 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.29.0] - 2026-12-14
+
+### Added
+- **Your day, at the top of the dashboard.** A ring that fills toward your daily goal of runs (3 by default, in **Types & settings → Daily goal**), your streak of days in a row with QA work (weekends without runs do not break it) with your record, and the **next step**: the ticket **Validate all** would pick first, with why, and a **Validate** button. It replaces the runs/cases/bugs chips of today.
+- **Trends in the summary.** Each KPI has a small chart per day or week and how it moved against the previous period of the same length (percent, or points for the pass rate; green good, red bad, gray for bugs and time). Under the KPIs, your records: best week and longest streak.
+- **Dock badge and progress (desktop app).** The Dock icon shows how many tickets wait for you and a progress bar while a run is going; in the browser, the tab title starts with the count. Clicking the system notification of a finished run opens its report.
+
 ## [1.28.1] - 2026-12-11
 
 ### Fixed

@@ -13,6 +13,8 @@ import { JIRA_AUTO_REFRESH_MIN } from './components/Dashboard';
 import { RegressionDialog } from './components/RegressionDialog';
 import { ValidateAllDialog } from './components/Queue';
 import { formatMinutes } from '../shared/queue';
+import { runProgress, waitingCount } from '../shared/momentum';
+import { useNow } from './useNow';
 import { AssistantPanel, type ChatMessage } from './components/AssistantPanel';
 import { ReportDialog } from './components/ReportDialog';
 import { RunForm } from './components/RunForm';
@@ -179,6 +181,19 @@ export function App() {
   const formKey = useRef(0);
   const lang: Lang = state?.settings.language ?? systemLang();
   const t = TEXT[lang];
+
+  // Tickets waiting for you and how far the running validation is: in the tab title, and the desktop
+  // app reads them off the page for the Dock badge and progress bar (as it does with the language).
+  const clock = useNow(15_000);
+  const waiting = state ? waitingCount(state, clock) : 0;
+  const progress = state ? runProgress(state, clock) : null;
+  const baseTitle = useRef(document.title);
+  useEffect(() => {
+    document.title = waiting > 0 ? `(${waiting}) ${baseTitle.current}` : baseTitle.current;
+    const root = document.documentElement;
+    root.dataset.waiting = String(waiting);
+    root.dataset.progress = progress === null ? '' : progress.toFixed(2);
+  }, [waiting, progress]);
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
@@ -193,10 +208,14 @@ export function App() {
   const notifyError = useCallback((message: string) => notify(message, 'error'), [notify]);
   /** Important notice: a toast and, if the system allows it (the desktop app does), a native notification. */
   const announce = useCallback(
-    (title: string, body: string) => {
+    (title: string, body: string, onClick?: () => void) => {
       notify(`${title}: ${body}`);
       try {
-        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification(title, { body });
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          const shown = new Notification(title, { body });
+          // Clicking it (macOS brings the app forward) opens what it is about.
+          if (onClick) shown.onclick = onClick;
+        }
       } catch {
         // Without system notifications the toast is enough.
       }
@@ -240,7 +259,10 @@ export function App() {
       if (a.finishedAt !== null && before.get(a.id)?.finishedAt === null) {
         const what =
           a.kind === 'smoke' ? `Smoke ${a.target}` : a.kind === 'orchestrator' ? a.target : `Regression ${a.target}`.trim();
-        announce(`${what}: ${a.verdict}`, reportIn(a, current).summary || TEXT[current].resultSaved);
+        announce(`${what}: ${a.verdict}`, reportIn(a, current).summary || TEXT[current].resultSaved, () => {
+          window.focus();
+          setReportId(a.id);
+        });
       }
     }
     // After the results (a finished run can cause these). A queued run that was dropped when its turn came, or a site that stopped: say why.
