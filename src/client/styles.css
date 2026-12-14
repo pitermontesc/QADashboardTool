@@ -480,12 +480,14 @@ header h1,nav button{white-space:nowrap}
 .table-wrap{overflow-x:auto}
 
 /* 5: when narrow, the header drops non-essentials before it overflows. */
-@media (max-width:1240px){header .kbd{display:none}nav button .icon{display:none}header{gap:12px}}
-@media (max-width:1100px){.brand-sep,.ravn-logo{display:none}}
-/* At the narrowest windows (the app's minimum is 900px), "New run" keeps only its + icon so the header never overflows. */
-@media (max-width:1080px){.new-run-label{display:none}}
-/* The web version can be narrower than the app's 900px: drop the title and the DEMO badge before the header overflows. */
-@media (max-width:820px){.brand h1,.demo-badge{display:none}}
+/* Five tabs (v1.30.0): the header gives up the icons, the logo and the button label sooner. */
+@media (max-width:1400px){header .kbd{display:none}nav button .icon{display:none}header{gap:12px}}
+@media (max-width:1320px){.brand-sep,.ravn-logo{display:none}}
+/* In narrower windows, "New run" keeps only its + icon so the header never overflows. */
+@media (max-width:1240px){.new-run-label{display:none}}
+@media (max-width:1120px){nav button{padding:6px 9px}header{gap:8px}}
+/* Narrower still (the web version can go below the app's 900px): drop the title and the DEMO badge before the header overflows. */
+@media (max-width:1040px){.brand h1,.demo-badge{display:none}}
 /* Text in a test type's color (see typeInk): darker in light mode and lighter in dark mode, so it reads at ≥ 4.5:1. */
 .type-ink{color:color-mix(in srgb,var(--type) var(--type-ink-pct),var(--type-ink-base))}
 :root{--type-ink-pct:75%;--type-ink-base:#000}

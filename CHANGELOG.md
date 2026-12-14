@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.30.1] - 2026-12-14
+
+### Fixed
+- **The header overflowed with the new Scenarios tab.** In Spanish, from 1440 px down, the **New run** button was cut off at the right. The header now drops the tab icons, the RAVN logo and the button's label earlier; checked from 1440 to 820 px in both languages.
+
 ## [1.30.0] - 2026-12-14
 
 ### Added
