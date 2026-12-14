@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.31.0] - 2026-12-14
+
+### Added
+- **JMeter in Set up this Mac.** The card checks whether JMeter is installed and, if not, gives the command to copy (`brew install jmeter`). It is recommended, only for the performance scripts of the **Scenarios** view: it never stops a run with Claude. The onboarding checklist lists it too.
+
 ## [1.30.1] - 2026-12-14
 
 ### Fixed

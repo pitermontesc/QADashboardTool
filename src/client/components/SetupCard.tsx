@@ -10,6 +10,7 @@ const COMMANDS: Partial<Record<SetupCheckId, string>> = {
   login: 'claude auth login',
   skills: '/plugin install avm-qa-skills@claudeai-organization-library',
   chrome: 'claude --chrome',
+  jmeter: 'brew install jmeter',
 };
 
 const TEXT = {
@@ -27,6 +28,7 @@ const TEXT = {
     label: {
       claude: 'Claude Code instalado', login: 'Sesión iniciada en Claude Code', skills: 'Skills de QA',
       chrome: 'Claude in Chrome conectado', profile: 'Perfil QA', jira: 'Jira conectado',
+      jmeter: 'JMeter (performance)',
     } as Record<SetupCheckId, string>,
     ok: {
       claude: (d: string) => `Versión ${d}.`,
@@ -35,6 +37,7 @@ const TEXT = {
       chrome: () => 'Conectado a Claude Code. Antes de lanzar, inicia sesión con tu usuario en los sitios de prueba.',
       profile: (d: string) => `Las skills asignan tickets y firman reportes a nombre de ${d}.`,
       jira: (d: string) => `Conectado a ${d}.`,
+      jmeter: () => 'Instalado: puedes correr los scripts de performance de los Escenarios.',
     } as Record<SetupCheckId, (detail: string) => string>,
     fix: {
       claude: () => 'Instálalo: abre Terminal y corre este comando. Después vuelve aquí.',
@@ -46,9 +49,11 @@ const TEXT = {
       profile: () =>
         'Las skills asignan tickets y firman reportes con tu nombre. Complétalo más abajo, en Mi perfil QA (tu nombre y accountId salen de Jira); sin él, usan tu cuenta de Jira.',
       jira: () => 'Conéctalo en Conexión con Jira: sin Jira no hay tickets para el orquestador.',
+      jmeter: () =>
+        'Solo para los scripts de performance de los Escenarios: las ejecuciones con Claude no lo necesitan. Instálalo con Homebrew (brew.sh) corriendo este comando en Terminal; trae Java.',
     } as Record<SetupCheckId, (detail: string) => string>,
     invalid: 'El perfil no tiene tu nombre y accountId: complétalo más abajo, en Mi perfil QA.',
-    unknown: { claude: '', login: 'Se comprueba cuando Claude Code esté instalado.', skills: 'Se comprueba cuando Claude Code esté instalado.', chrome: 'Solo se comprueba en macOS.', profile: '', jira: '' } as Record<SetupCheckId, string>,
+    unknown: { claude: '', login: 'Se comprueba cuando Claude Code esté instalado.', skills: 'Se comprueba cuando Claude Code esté instalado.', chrome: 'Solo se comprueba en macOS.', profile: '', jira: '', jmeter: '' } as Record<SetupCheckId, string>,
     renamed: (from: string, to: string) => `Nombre ajustado al que tiene Claude Code: ${from} → ${to}`,
     banner: (what: string) => `No se pueden lanzar ejecuciones con Claude: falta ${what}.`,
     bannerWhat: { claude: 'instalar Claude Code', login: 'iniciar sesión en Claude Code', skills: 'instalar las skills de QA' } as Partial<Record<SetupCheckId, string>>,
@@ -69,6 +74,7 @@ const TEXT = {
     label: {
       claude: 'Claude Code installed', login: 'Signed in to Claude Code', skills: 'QA skills',
       chrome: 'Claude in Chrome connected', profile: 'QA profile', jira: 'Jira connected',
+      jmeter: 'JMeter (performance)',
     } as Record<SetupCheckId, string>,
     ok: {
       claude: (d: string) => `Version ${d}.`,
@@ -77,6 +83,7 @@ const TEXT = {
       chrome: () => 'Connected to Claude Code. Before launching, sign in with your user on the test sites.',
       profile: (d: string) => `The skills assign tickets and sign reports as ${d}.`,
       jira: (d: string) => `Connected to ${d}.`,
+      jmeter: () => 'Installed: you can run the performance scripts of the Scenarios.',
     } as Record<SetupCheckId, (detail: string) => string>,
     fix: {
       claude: () => 'Install it: open Terminal and run this command. Then come back here.',
@@ -88,9 +95,11 @@ const TEXT = {
       profile: () =>
         'The skills assign tickets and sign reports with your name. Fill it in below, in My QA profile (your name and accountId come from Jira); without it they use your Jira account.',
       jira: () => 'Connect it in Jira connection: without Jira there are no tickets for the orchestrator.',
+      jmeter: () =>
+        'Only for the performance scripts of the Scenarios: runs with Claude do not need it. Install it with Homebrew (brew.sh) by running this command in Terminal; it brings Java.',
     } as Record<SetupCheckId, (detail: string) => string>,
     invalid: 'The profile lacks your name and accountId: fill it in below, in My QA profile.',
-    unknown: { claude: '', login: 'Checked once Claude Code is installed.', skills: 'Checked once Claude Code is installed.', chrome: 'Only checked on macOS.', profile: '', jira: '' } as Record<SetupCheckId, string>,
+    unknown: { claude: '', login: 'Checked once Claude Code is installed.', skills: 'Checked once Claude Code is installed.', chrome: 'Only checked on macOS.', profile: '', jira: '', jmeter: '' } as Record<SetupCheckId, string>,
     renamed: (from: string, to: string) => `Name switched to the one Claude Code has: ${from} → ${to}`,
     banner: (what: string) => `Runs with Claude cannot launch: you need to ${what}.`,
     bannerWhat: { claude: 'install Claude Code', login: 'sign in to Claude Code', skills: 'install the QA skills' } as Partial<Record<SetupCheckId, string>>,

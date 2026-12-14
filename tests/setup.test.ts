@@ -12,6 +12,7 @@ import { startServer } from './helpers';
  * in, the configured skills, Claude in Chrome, the QA profile, Jira) and shows it. A run that cannot
  * work is refused before it is recorded or queued, saying what is missing; a check that could not be
  * done lets it try. A configured skill Claude Code has under another plugin prefix is switched to it.
+ * v1.31.0: it also checks JMeter, recommended for the performance scripts; without it nothing is refused.
  */
 
 const SKILLS = ['avm-qa-skills:avm-qa-orchestrator', 'avm-qa-skills:avm-smoke-tester', 'avm-qa-skills:avm-regression-runner'];
@@ -116,7 +117,7 @@ describe('Setup check in the app', () => {
   it('shows a ready Mac, with what it found', async () => {
     const s = await setup();
     expect(s.ready).toBe(true);
-    expect(statuses(s)).toEqual({ claude: 'ok', login: 'ok', skills: 'ok', chrome: 'ok', profile: 'ok', jira: 'ok' });
+    expect(statuses(s)).toEqual({ claude: 'ok', login: 'ok', skills: 'ok', chrome: 'ok', profile: 'ok', jira: 'ok', jmeter: 'ok' });
     expect(s.checks.find((c) => c.id === 'jira')!.detail).toBe('example.atlassian.net');
     expect(s.checks.filter((c) => c.required).map((c) => c.id)).toEqual(['claude', 'login', 'skills']);
     expect(s.checks.find((c) => c.id === 'claude')!.detail).toBe('simulated');
@@ -164,6 +165,19 @@ describe('Setup check in the app', () => {
     expect((await srv.call('GET', '/api/state')).body.queue.items).toEqual([]);
     facts = readyFacts(SKILLS);
     expect((await srv.call('POST', '/api/queue', { keys: ['AVM-1'] })).status).toBe(200);
+  });
+
+  it('without JMeter, the Mac is still ready and runs launch; JMeter shows as recommended, and unknown when it could not be checked', async () => {
+    facts = { ...facts, jmeter: false };
+    await srv.call('POST', '/api/setup/check', {});
+    const s = await setup();
+    expect(s.ready).toBe(true);
+    expect(s.checks.find((c) => c.id === 'jmeter')).toEqual({ id: 'jmeter', status: 'missing', required: false, detail: '' });
+    expect((await srv.call('POST', '/api/smoke', { site: 'qa' })).status).toBe(200);
+    expect(jobs).toHaveLength(1);
+    facts = { ...facts, jmeter: null };
+    await srv.call('POST', '/api/setup/check', {});
+    expect(statuses(await setup()).jmeter).toBe('unknown');
   });
 
   it('a missing skill refuses only the runs that use it', async () => {

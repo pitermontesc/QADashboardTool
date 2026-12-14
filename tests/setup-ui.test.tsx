@@ -36,7 +36,7 @@ describe('Set up this Mac', () => {
   });
 
   it('a Mac that is not ready: the dashboard says what is missing and the settings say how to fix it', async () => {
-    facts = { ...readyFacts(SKILLS.slice(0, 2)), loggedIn: false, profile: { status: 'missing' } };
+    facts = { ...readyFacts(SKILLS.slice(0, 2)), loggedIn: false, profile: { status: 'missing' }, jmeter: false };
     await srv.call('POST', '/api/setup/check', {});
     render(<App />);
     const banner = await screen.findByRole('alert');
@@ -55,6 +55,10 @@ describe('Set up this Mac', () => {
     fireEvent.click(within(row('Sesión iniciada en Claude Code')).getByRole('button', { name: 'Copiar: claude auth login' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('claude auth login'));
     expect(within(row('Skills de QA')).getByText('/plugin install avm-qa-skills@claudeai-organization-library')).toBeTruthy();
+    // JMeter (v1.31.0) is advice with its install command, and the dashboard notice leaves it out.
+    expect(row('JMeter (performance)').textContent).toContain('Recomendado');
+    expect(within(row('JMeter (performance)')).getByRole('button', { name: 'Copiar: brew install jmeter' })).toBeTruthy();
+    expect(banner.textContent).not.toContain('JMeter');
   });
 
   it('"Check again" picks up a fix, and the dashboard notice goes away', async () => {

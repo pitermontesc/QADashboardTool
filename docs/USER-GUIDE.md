@@ -97,6 +97,7 @@ To run the orchestrator, the smoke or the regression with Claude, this Mac needs
 | **Claude in Chrome connected** | Recommended | Install the extension, sign in and run `claude --chrome` once. Without the browser, runs end in BLOCKED |
 | **QA profile** | Recommended | **My QA profile**, below; without it, the skills use your Jira account |
 | **Jira connected** | Recommended | Section 3; without it there are no tickets for the orchestrator |
+| **JMeter (performance)** | Recommended, only for performance scripts | In Terminal: `brew install jmeter` (needs [Homebrew](https://brew.sh); it brings Java). Runs with Claude do not need it; the [critical scenarios](#critical-scenarios) scripts do |
 
 **Copy** next to each command copies it, ready to paste into Terminal (or into Claude Code, for the plugin). After fixing something, click **Check again**; coming back to the app window also checks again.
 

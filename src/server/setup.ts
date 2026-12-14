@@ -13,6 +13,8 @@ export interface SetupFacts {
   /** Installed skill names: `plugin:skill` for a plugin's, the bare name for a personal or project one. */
   skills: InstalledSkill[] | null;
   chrome: boolean | null;
+  /** JMeter, for the performance scripts of the Scenarios view (v1.31.0). */
+  jmeter: boolean | null;
   profile: { status: 'ok'; tester: string } | { status: 'missing' | 'invalid' };
 }
 
@@ -36,6 +38,7 @@ export const readyFacts = (skills: string[] = []): SetupFacts => ({
   loggedIn: true,
   skills: skills.map((name) => ({ name, plugin: true })),
   chrome: true,
+  jmeter: true,
   profile: { status: 'ok', tester: 'QA' },
 });
 
@@ -147,6 +150,8 @@ export function setupState(facts: SetupFacts, qa: QaConfig, jira: JiraState, ren
     { id: 'chrome', status: status(facts.chrome), required: false, detail: '' },
     { id: 'profile', status: facts.profile.status, required: false, detail: facts.profile.status === 'ok' ? facts.profile.tester : '' },
     { id: 'jira', status: jira.connection === 'connected' ? 'ok' : 'missing', required: false, detail: jira.site.replace(/^https?:\/\//, '') },
+    // Only for the performance scripts: it never stops a run with Claude.
+    { id: 'jmeter', status: status(facts.jmeter), required: false, detail: '' },
   ];
   return { checkedAt, ready: checks.every((c) => !c.required || c.status !== 'missing'), checks, skills };
 }
@@ -183,10 +188,24 @@ function chromeConnected(home = os.homedir()): boolean | null {
   return BROWSER_DIRS.some((dir) => existsSync(path.join(home, 'Library', 'Application Support', dir, CHROME_HOST)));
 }
 
+const JMETER_PATHS = ['/opt/homebrew/bin/jmeter', '/usr/local/bin/jmeter'];
+
+/** Whether JMeter is installed: where Homebrew puts it, or else on the PATH of the user's login shell. */
+function jmeterInstalled(): Promise<boolean> {
+  if (JMETER_PATHS.some((file) => existsSync(file))) return Promise.resolve(true);
+  const shell = process.env.SHELL && /\/(zsh|bash)$/.test(process.env.SHELL) ? process.env.SHELL : '/bin/zsh';
+  return new Promise((resolve) => {
+    execFile(shell, ['-ilc', 'command -v jmeter'], { timeout: 10_000 }, (err, stdout) => {
+      const found = String(stdout ?? '').trim().split('\n').at(-1);
+      resolve(!err && !!found && existsSync(found));
+    });
+  });
+}
+
 /** Checks the real Mac: about a second (three quick Claude Code commands). */
 export const probeSetup = async (profileFile = PROFILE_FILE): Promise<SetupFacts> => {
   const bin = claudeBinary();
-  const base = { chrome: chromeConnected(), profile: profileFacts(profileFile) };
+  const base = { chrome: chromeConnected(), jmeter: await jmeterInstalled(), profile: profileFacts(profileFile) };
   if (!bin) return { claude: null, loggedIn: null, skills: null, ...base };
   mkdirSync(RUNS_DIR, { recursive: true });
   const [version, auth, plugins] = await Promise.all([

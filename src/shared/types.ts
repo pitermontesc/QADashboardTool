@@ -453,7 +453,7 @@ export interface UpdateState {
 }
 
 /** Something this Mac needs for runs with Claude. */
-export type SetupCheckId = 'claude' | 'login' | 'skills' | 'chrome' | 'profile' | 'jira';
+export type SetupCheckId = 'claude' | 'login' | 'skills' | 'chrome' | 'profile' | 'jira' | 'jmeter';
 /** `invalid`: the QA profile exists but lacks the tester's name or accountId. `unknown`: it could not be checked. */
 export type SetupStatus = 'ok' | 'missing' | 'invalid' | 'unknown';
 
