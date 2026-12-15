@@ -513,6 +513,8 @@ The **Scenarios** view (`⌘5`) keeps the critical and main flows of the app und
 
 **Two-weekly review.** Every 14 days, check that the scenarios still cover the whole app: new modules or reports, flows that changed, new API calls. When you finish, **Mark review done**, with an optional note of what you checked or changed. When a review is due, the view says so and the **Scenarios** tab shows an amber dot.
 
+**Language.** Each scenario is shown in the app's language. A scenario written in the other language is translated by Claude once, in the background (the view says *Translating N scenarios…* and shows the original meanwhile), and the translation is kept: changing the coverage or the script keeps it, editing a text translates it again. API paths, methods, numbers and screen names stay as they are. Module names are not translated: name modules as the app's screens (Work Orders, Parts…).
+
 **Export and share.** **Markdown** writes a document to read or share with the team (coverage table and every scenario); **CSV for JMeter** writes one row per API call (scenario, method, path, notes, baseline, SLA, load), to build the test plan; **JSON** writes the catalog, and **Import** loads one into another QA's app: scenarios with the same module and title are updated, the rest are added. Scenarios are part of the data file, so the automatic copies keep them.
 
 ## 7. Search, edit, duplicate and delete runs

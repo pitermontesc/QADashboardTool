@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.32.0] - 2026-12-15
+
+### Fixed
+- **Scenarios no longer mix languages.** With the app in English, the scenarios written in Spanish showed their titles, steps, SLA and notes in Spanish inside the English screen. Each scenario now keeps the language it was written in, and when the app is in the other one Claude translates its texts once, in the background, like the reports of runs; the view says so meanwhile. API paths, methods, numbers and names of screens are not translated. Changing the coverage or the script keeps the translation; editing a text translates it again. The Markdown and CSV exports come out in the app's language.
+
 ## [1.31.0] - 2026-12-14
 
 ### Added

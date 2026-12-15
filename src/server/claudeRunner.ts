@@ -3,7 +3,7 @@ import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync } from 
 import os from 'node:os';
 import path from 'node:path';
 import { HttpError } from './errors.js';
-import type { ActivityItem, Lang, ReportTranslation } from '../shared/types.js';
+import type { ActivityItem, Lang, ReportTranslation, ScenarioText } from '../shared/types.js';
 import type { AssistantRunner } from './assistant.js';
 
 /** Working folder for Claude runs; their reports end up there and their logs in `logs/`. */
@@ -125,18 +125,12 @@ const TRANSLATE_MS = 4 * 60_000;
 const LANG_NAME: Record<Lang, string> = { es: 'Spanish', en: 'English' };
 
 /**
- * Claude Haiku with no tools or MCP: receives the report on stdin and replies with only
- * the translated JSON. Keys, statuses, numbers, links, ticket keys and the product's
- * screen names are kept.
+ * Claude Haiku with no tools or MCP: receives a JSON on stdin and replies with only the translated
+ * JSON, which is returned as is (the caller validates it). `what` names it in errors.
  */
-export const translateReport: ReportTranslator = (report, lang) => {
+function translateJson(payload: unknown, prompt: string, what: string): Promise<unknown> {
   const bin = findClaude();
   mkdirSync(RUNS_DIR, { recursive: true });
-  const prompt =
-    `Translate the JSON QA report on stdin into ${LANG_NAME[lang]}. Reply with only the translated JSON, no code fences or comments.` +
-    ' Keep exactly the same keys and structure. Translate every human-readable text value (summary, names, notes, titles, build) completely: no word may stay in the original language except the names below.' +
-    ' Do not change keys, status values (passed, failed, blocked, skipped), numbers, URLs, ticket keys (e.g. AVM-123), code, file paths, HTTP codes,' +
-    ' product and screen names (e.g. Work Orders, Issue Files, Main Shop) or QA terms (GO, NO-GO, PASSED, FAILED, BLOCKED, smoke, regression).';
   return new Promise((resolve, reject) => {
     const child = spawn(bin, ['-p', '--model', 'haiku', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--output-format', 'text', prompt], {
       cwd: RUNS_DIR,
@@ -150,7 +144,7 @@ export const translateReport: ReportTranslator = (report, lang) => {
     child.stderr.on('data', (chunk: Buffer) => (err += chunk.toString('utf8')));
     child.once('error', (e) => {
       clearTimeout(limit);
-      reject(new HttpError(500, `Could not translate the report: ${e.message}`));
+      reject(new HttpError(500, `Could not translate the ${what}: ${e.message}`));
     });
     child.once('close', (code) => {
       clearTimeout(limit);
@@ -159,14 +153,39 @@ export const translateReport: ReportTranslator = (report, lang) => {
         if (code !== 0 || !json) throw new Error(err.trim() || out.trim() || `exit ${code}`);
         resolve(JSON.parse(json));
       } catch (e) {
-        reject(new HttpError(502, `Could not translate the report: ${short(e instanceof Error ? e.message : String(e), 300)}`));
+        reject(new HttpError(502, `Could not translate the ${what}: ${short(e instanceof Error ? e.message : String(e), 300)}`));
       }
     });
     // If claude exits before reading stdin (EPIPE), 'close' reports the failure; without a listener it would crash the server.
     child.stdin.on('error', () => undefined);
-    child.stdin.end(JSON.stringify(report));
+    child.stdin.end(JSON.stringify(payload));
   });
-};
+}
+
+/** Keys, statuses, numbers, links, ticket keys and the product's screen names are kept. */
+export const translateReport: ReportTranslator = (report, lang) =>
+  translateJson(
+    report,
+    `Translate the JSON QA report on stdin into ${LANG_NAME[lang]}. Reply with only the translated JSON, no code fences or comments.` +
+      ' Keep exactly the same keys and structure. Translate every human-readable text value (summary, names, notes, titles, build) completely: no word may stay in the original language except the names below.' +
+      ' Do not change keys, status values (passed, failed, blocked, skipped), numbers, URLs, ticket keys (e.g. AVM-123), code, file paths, HTTP codes,' +
+      ' product and screen names (e.g. Work Orders, Issue Files, Main Shop) or QA terms (GO, NO-GO, PASSED, FAILED, BLOCKED, smoke, regression).',
+    'report',
+  );
+
+/** Translates the texts of a performance scenario; returns the JSON as is (it is validated when saved). */
+export type ScenarioTranslator = (text: ScenarioText, lang: Lang) => Promise<unknown>;
+
+/** API paths, parameters, JMeter properties, numbers and units are kept. */
+export const translateScenario: ScenarioTranslator = (text, lang) =>
+  translateJson(
+    text,
+    `Translate the JSON performance-test scenario on stdin into ${LANG_NAME[lang]}. Reply with only the translated JSON, no code fences or comments.` +
+      ' Keep exactly the same keys, and the same number of items in steps and requestNotes, in the same order. Translate every human-readable text completely: no word may stay in the original language except the names below.' +
+      ' Do not change API paths (e.g. /api/work-orders/page/), query or JSON parameter names (shopIds, assetId…), values in braces ({workOrderId}), HTTP methods and codes, numbers, units (ms, KB, s, p95, %), dates,' +
+      ' file names and paths, JMeter properties (e.g. -JcreateWorkOrders=true), record numbers (e.g. W9256702), product, screen, button and field names (e.g. Work Orders, Create Work Order, All Fields, Soar Transport), or names of people and companies.',
+    'scenario',
+  );
 
 const ASSISTANT_MS = 3 * 60_000;
 

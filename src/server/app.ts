@@ -6,7 +6,8 @@ import { ZodError, z } from 'zod';
 import { HttpError } from './errors.js';
 import { translateError } from './i18n.js';
 import { LANGUAGES } from '../shared/types.js';
-import type { Automation, AutomationDetails, AutomationKind, JiraStep, Lang, QueueItem, ReleaseInfo, TeamMember, TeamState, TeamView, UpdateState } from '../shared/types.js';
+import type { Automation, AutomationDetails, AutomationKind, JiraStep, Lang, QueueItem, ReleaseInfo, Scenario, TeamMember, TeamState, TeamView, UpdateState } from '../shared/types.js';
+import { scenarioText, translationFits } from '../shared/scenarios.js';
 import { SKILL_KINDS, checkSkill, launchBlocker, probeSetup, profileFacts, readyFacts, setupState, skillOf, type SetupFacts, type SetupProbe, type SkillRename } from './setup.js';
 import { assignIssue, createIssue, fetchAssignee, fetchJiraMyself, fetchJiraTickets, isLinkedTo, linkIssues, postJiraComment, searchJiraUsers, setDescription, transitionIssue } from './jira.js';
 import { PROFILE_FILE, profileInputSchema, readQaProfile, writeQaProfile } from './profile.js';
@@ -16,8 +17,8 @@ import { orList, orchestratorPrompt, regressionPrompt, smokePrompt } from './orc
 import { chromeLogin, SiteLoginStore, type ChromeLogin, type SecretBox } from './siteLogins.js';
 import { loginFailureText, type SiteLoginList, type SiteLoginResult } from '../shared/siteLogin.js';
 import {
-  MAX_RUN_MS, isClaudeProcess, lastMessage, launchClaude, readActivity, runAssistant, stopPid, translateReport,
-  type ClaudeHandle, type ClaudeLauncher, type ReportTranslator,
+  MAX_RUN_MS, isClaudeProcess, lastMessage, launchClaude, readActivity, runAssistant, stopPid, translateReport, translateScenario,
+  type ClaudeHandle, type ClaudeLauncher, type ReportTranslator, type ScenarioTranslator,
 } from './claudeRunner.js';
 import { ASSISTANT_SCHEMA, assistantContext, assistantPrompt, assistantSystem, parseAssistantReply, type AssistantRunner } from './assistant.js';
 import { findSite, isTicketKey, readyStatuses, siteForStatus, TESTING_STATUS } from '../shared/orchestrator.js';
@@ -26,7 +27,7 @@ import { claimFor, teamClaims } from '../shared/claims.js';
 import { VERDICTS_BY_KIND, automationTitle, handOffTcItems, jiraInstruction, reportInstruction, runForAutomation, type JiraLaunch } from './automation.js';
 import {
   automationResultSchema, backupSchema, type AutomationResult, jiraConfigSchema, reportBugsEditSchema, reportTranslationSchema, runInputSchema, settingsSchema,
-  scenarioImportSchema, scenarioInputSchema, scenarioModulesSchema, scenarioReviewSchema,
+  scenarioImportSchema, scenarioInputSchema, scenarioModulesSchema, scenarioReviewSchema, scenarioTextSchema,
 } from './schemas.js';
 import { REPORT_SPANS, buildWorkReport, isEmptyReport, periodFileName, periodName, reportPeriod, workReportHtml, workReportText, type ReportPeriod, type WorkReport } from '../shared/workReport.js';
 import { listSavedReports, saveFinishedReports } from './workReports.js';
@@ -44,6 +45,8 @@ export interface AppOptions {
   launchClaude?: ClaudeLauncher;
   /** Injectable to test report translation without running Claude Code. */
   translateReport?: ReportTranslator;
+  /** Injectable to test scenario translation without running Claude Code. */
+  translateScenario?: ScenarioTranslator;
   /** Injectable to test the assistant without running Claude Code. */
   assistant?: AssistantRunner;
   /** Demo mode: the UI shows it in the header. */
@@ -474,12 +477,14 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   // ── Critical scenarios of the app under test (for performance scripts) ──────────────────────
   api.post('/scenarios', (req, res) => {
     res.status(201).json(store.createScenario(scenarioInputSchema.parse(req.body)));
+    translateScenarios(lang());
   });
 
   api.put('/scenarios/:id', (req, res) => {
     const scenario = store.updateScenario(String(req.params.id), scenarioInputSchema.parse(req.body));
     if (!scenario) throw new HttpError(404, 'That scenario no longer exists');
     res.json(scenario);
+    translateScenarios(lang());
   });
 
   api.delete('/scenarios/:id', (req, res) => {
@@ -500,6 +505,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     const result = store.importScenarios(items, modules, mode);
     log.info('scenarios.import', { mode, added: result.added, updated: result.updated });
     res.json(result);
+    translateScenarios(lang());
   });
 
   api.delete('/runs/:id', (req, res) => {
@@ -522,7 +528,10 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     }
     // Skill names the tester types are theirs: only a missing [TC] status takes the default.
     const settings = store.saveSettings({ ...next, qa: { ...next.qa, tcStatus: next.qa.tcStatus ?? TESTING_STATUS } });
-    if (settings.language !== before) translateAll(settings.language);
+    if (settings.language !== before) {
+      translateAll(settings.language);
+      translateScenarios(settings.language);
+    }
     res.json(settings);
   });
 
@@ -587,6 +596,40 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     }
   };
   translateAll(lang());
+
+  const translateScenarioText = options.translateScenario ?? translateScenario;
+  const scenarioNeeds = (s: Scenario, to: Lang): boolean => s.lang !== to && !s.translations[to];
+  /**
+   * Scenarios written in the other language are translated one at a time, in the same queue as the
+   * reports. A failed one is not retried until the scenario changes (its key has the edit time).
+   */
+  const translateScenarios = (to: Lang): void => {
+    for (const s of store.getState().scenarios.items) {
+      const key = `scenario:${s.id}:${s.updatedAt}:${to}`;
+      if (!scenarioNeeds(s, to) || failedTranslations.has(key) || translating.has(key)) continue;
+      let release: (value: null) => void = () => undefined;
+      translating.set(key, new Promise((resolve) => (release = resolve)));
+      queue = queue
+        .then(async () => {
+          try {
+            const latest = store.getState().scenarios.items.find((x) => x.id === s.id);
+            // Edited, deleted or the language changed back while it waited: nothing to translate.
+            if (lang() !== to || !latest || latest.updatedAt !== s.updatedAt || !scenarioNeeds(latest, to)) return;
+            const result = scenarioTextSchema.parse(await translateScenarioText(scenarioText(latest), to));
+            if (!translationFits(latest, result)) throw new Error('the translation does not have one text per step and per API call');
+            store.saveScenarioTranslation(latest.id, to, result, latest.updatedAt);
+          } catch (err) {
+            failedTranslations.add(key);
+            log.warn('scenario.translate-failed', { scenario: s.id, to, error: err instanceof Error ? err.message : String(err) });
+          } finally {
+            translating.delete(key);
+            release(null);
+          }
+        })
+        .catch(() => undefined);
+    }
+  };
+  translateScenarios(lang());
 
   const fullState = () => ({ ...store.getState(), translating: translating.size, demo: options.demo === true, setup: currentSetup(), update: currentUpdate(), team: teamState() });
 

@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { coverageByModule, reviewStatus, scenariosCsvRows, scenariosMarkdown } from '../src/shared/scenarios';
+import { coverageByModule, reviewStatus, scenarioIn, scenariosCsvRows, scenariosMarkdown } from '../src/shared/scenarios';
 import { Store } from '../src/server/store';
 import type { Scenario, ScenarioInput } from '../src/shared/types';
 import { startServer } from './helpers';
@@ -28,7 +28,7 @@ const input = (extra: Partial<ScenarioInput> = {}): ScenarioInput => ({
   ],
   testData: '', load: '25 users', sla: 'p95 < 2 s', coverage: 'none', script: '', notes: '', ...extra,
 });
-const scenario = (extra: Partial<Scenario> = {}): Scenario => ({ ...input(), id: 's1', createdAt: 1, updatedAt: 1, ...extra });
+const scenario = (extra: Partial<Scenario> = {}): Scenario => ({ ...input(), id: 's1', createdAt: 1, updatedAt: 1, lang: 'en', translations: {}, ...extra });
 
 describe('scenario review', () => {
   const now = Date.parse('2026-12-14T12:00:00Z');
@@ -145,5 +145,119 @@ describe('scenarios API', () => {
     delete old.scenarios;
     writeFileSync(srv.file, JSON.stringify(old));
     expect(new Store(srv.file).getState().scenarios).toEqual({ items: [], modules: [], reviews: [] });
+  });
+});
+
+/**
+ * Contract (v1.32.0): a scenario is shown in the app's language, never mixed.
+ * - Each scenario keeps the language it was written in (the app's, unless the input names one).
+ * - When the app is in the other language, Claude translates its texts once (title, goal,
+ *   preconditions, steps, test data, load, SLA, notes and each API call's notes) and the
+ *   translation is saved. Paths, methods and numbers are not sent to translate.
+ * - Changing anything but the texts (coverage, script) keeps the translation; changing a text drops
+ *   it and translates again. Saving the translated texts untouched keeps the original ones.
+ * - A translation without one text per step and per API call is discarded, and not retried until
+ *   the scenario changes.
+ * - Scenarios saved before v1.32.0 get their language guessed from their texts.
+ */
+describe('scenario translation', () => {
+  let srv: Awaited<ReturnType<typeof startServer>>;
+  const calls: Array<{ text: Record<string, unknown>; lang: string }> = [];
+  let broken = false;
+  const es = (extra: Partial<ScenarioInput> = {}): ScenarioInput =>
+    input({
+      title: 'Abrir una orden de trabajo', goal: 'Los mecánicos las abren todo el día', steps: ['Abrir Work Orders', 'Pulsar una orden'],
+      requests: [{ method: 'GET', path: '/api/work-order-details/{id}', notes: 'La más lenta', baselineMs: 1737, sizeKb: 15, captured: true }],
+      load: '25 usuarios', sla: 'p95 < 2 s por llamada', lang: 'es', ...extra,
+    });
+  const state = async () => (await srv.call('GET', '/api/state')).body;
+  const settle = async () => {
+    for (let i = 0; i < 200 && (await state()).translating > 0; i++) await new Promise((r) => setTimeout(r, 10));
+  };
+  const item = async (id: string): Promise<Scenario> => (await state()).scenarios.items.find((s: Scenario) => s.id === id);
+
+  beforeAll(async () => {
+    srv = await startServer({
+      translateScenario: async (text, lang) => {
+        calls.push({ text: text as unknown as Record<string, unknown>, lang });
+        const tr = (v: string) => (v ? `[EN] ${v}` : v);
+        return {
+          ...text, title: tr(text.title), goal: tr(text.goal), steps: broken ? text.steps.slice(1) : text.steps.map(tr),
+          load: tr(text.load), sla: tr(text.sla), requestNotes: text.requestNotes.map(tr),
+        };
+      },
+    });
+  });
+  afterAll(() => srv.close());
+
+  it('translates the texts once when the app is in the other language, and keeps the translation while only coverage changes', async () => {
+    const { body: created } = await srv.call('POST', '/api/scenarios', es());
+    await settle();
+    expect(calls).toHaveLength(0); // The app is in Spanish: nothing to translate.
+    expect((await item(created.id)).lang).toBe('es');
+
+    await srv.call('PUT', '/api/settings', { ...(await state()).settings, language: 'en' });
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.lang).toBe('en');
+    expect(Object.keys(calls[0]!.text).sort()).toEqual(['goal', 'load', 'notes', 'preconditions', 'requestNotes', 'sla', 'steps', 'testData', 'title']);
+    const translated = await item(created.id);
+    expect(translated.title).toBe('Abrir una orden de trabajo');
+    expect(translated.translations.en).toMatchObject({
+      title: '[EN] Abrir una orden de trabajo', steps: ['[EN] Abrir Work Orders', '[EN] Pulsar una orden'], requestNotes: ['[EN] La más lenta'],
+    });
+
+    await srv.call('PUT', `/api/scenarios/${created.id}`, es({ coverage: 'in-progress', script: 'work-orders/wo.jmx' }));
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect((await item(created.id)).translations.en?.title).toBe('[EN] Abrir una orden de trabajo');
+  });
+
+  it('saving the translated texts untouched keeps the original; changing a text translates again', async () => {
+    const id = (await state()).scenarios.items[0].id as string;
+    const current = await item(id);
+    const shownInEnglish = scenarioIn(current, 'en').scenario;
+    expect(shownInEnglish).toMatchObject({ title: '[EN] Abrir una orden de trabajo', lang: 'en' });
+    const { id: _i, createdAt: _c, updatedAt: _u, translations: _t, ...edited } = { ...shownInEnglish, coverage: 'scripted' as const };
+    const saved = await srv.call('PUT', `/api/scenarios/${id}`, edited);
+    expect(saved.body).toMatchObject({ title: 'Abrir una orden de trabajo', lang: 'es', coverage: 'scripted' });
+    expect(saved.body.requests[0].notes).toBe('La más lenta');
+    expect(saved.body.translations.en.title).toBe('[EN] Abrir una orden de trabajo');
+
+    await srv.call('PUT', `/api/scenarios/${id}`, es({ title: 'Abrir el detalle de una orden', coverage: 'scripted' }));
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect((await item(id)).translations.en?.title).toBe('[EN] Abrir el detalle de una orden');
+
+    // Rewritten in English: English is its original now, and the Spanish one goes.
+    const rewritten = await srv.call('PUT', `/api/scenarios/${id}`, input({ title: 'Open a work order detail', lang: 'en' }));
+    expect(rewritten.body).toMatchObject({ lang: 'en', translations: {} });
+    await settle();
+    expect(calls).toHaveLength(2);
+  });
+
+  it('discards a translation that does not fit, without retrying it', async () => {
+    broken = true;
+    const { body: created } = await srv.call('POST', '/api/scenarios', es({ title: 'Buscar una orden de trabajo' }));
+    await settle();
+    expect(calls).toHaveLength(3);
+    expect((await item(created.id)).translations).toEqual({});
+    expect(scenarioIn(await item(created.id), 'en').pending).toBe(true);
+    await srv.call('PUT', `/api/scenarios/${created.id}`, es({ title: 'Buscar una orden de trabajo', coverage: 'in-progress' }));
+    await settle();
+    // Edited, so it is tried again.
+    expect(calls).toHaveLength(4);
+    broken = false;
+  });
+
+  it('guesses the language of scenarios saved before v1.32.0', () => {
+    const data = JSON.parse(readFileSync(srv.file, 'utf8'));
+    data.scenarios.items = data.scenarios.items.map(({ lang: _l, translations: _t, ...s }: Scenario) => s);
+    writeFileSync(srv.file, JSON.stringify(data));
+    const items = new Store(srv.file).getState().scenarios.items;
+    expect(items.map((s) => [s.title, s.lang, s.translations])).toEqual([
+      ['Open a work order detail', 'en', {}],
+      ['Buscar una orden de trabajo', 'es', {}],
+    ]);
   });
 });

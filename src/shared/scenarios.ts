@@ -1,4 +1,4 @@
-import type { Lang, Scenario, ScenarioCoverage, ScenarioPriority, ScenarioReview } from './types.js';
+import type { Lang, Scenario, ScenarioCoverage, ScenarioInput, ScenarioPriority, ScenarioReview, ScenarioText } from './types.js';
 
 /** The scenarios are reviewed against the app every two weeks. */
 export const SCENARIO_REVIEW_DAYS = 14;
@@ -6,6 +6,51 @@ export const SCENARIO_REVIEW_DAYS = 14;
 export const MAX_SCENARIO_REVIEWS = 20;
 
 const DAY_MS = 86_400_000;
+
+/** The texts of a scenario that are translated. */
+export const scenarioText = (s: ScenarioInput): ScenarioText => ({
+  title: s.title,
+  goal: s.goal,
+  preconditions: s.preconditions,
+  steps: s.steps,
+  testData: s.testData,
+  load: s.load,
+  sla: s.sla,
+  notes: s.notes,
+  requestNotes: s.requests.map((r) => r.notes),
+});
+
+export const sameScenarioText = (a: ScenarioText, b: ScenarioText | undefined): boolean => b !== undefined && JSON.stringify(a) === JSON.stringify(b);
+
+/** Whether a translation fits the scenario: one text per step and per API call. */
+export const translationFits = (s: ScenarioInput, t: ScenarioText): boolean =>
+  t.steps.length === s.steps.length && t.requestNotes.length === s.requests.length;
+
+/** The scenario with its texts taken from a translation (the rest stays). */
+export const withScenarioText = <T extends ScenarioInput>(s: T, t: ScenarioText, lang: Lang): T => ({
+  ...s,
+  title: t.title,
+  goal: t.goal,
+  preconditions: t.preconditions,
+  steps: t.steps,
+  testData: t.testData,
+  load: t.load,
+  sla: t.sla,
+  notes: t.notes,
+  requests: s.requests.map((r, i) => ({ ...r, notes: t.requestNotes[i] ?? r.notes })),
+  lang,
+});
+
+/**
+ * The scenario as the app shows it in `lang`: as written when it is that language, else its
+ * translation. `pending` means it is in the other language and not translated yet.
+ */
+export function scenarioIn(s: Scenario, lang: Lang): { scenario: Scenario; pending: boolean } {
+  if (s.lang === lang) return { scenario: s, pending: false };
+  const t = s.translations[lang];
+  if (!t || !translationFits(s, t)) return { scenario: s, pending: true };
+  return { scenario: withScenarioText(s, t, lang), pending: false };
+}
 
 export interface ReviewStatus {
   last: ScenarioReview | null;

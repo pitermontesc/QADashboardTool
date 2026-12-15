@@ -36,7 +36,7 @@ describe('Scenarios view (UI)', () => {
     const notices: string[] = [];
     function Harness() {
       const [scenarios, setScenarios] = useState(initial);
-      return <ScenariosView scenarios={scenarios} onChange={setScenarios} onNotice={(m) => notices.push(m)} onError={(m) => notices.push(`error: ${m}`)} />;
+      return <ScenariosView scenarios={scenarios} translating={0} onChange={setScenarios} onNotice={(m) => notices.push(m)} onError={(m) => notices.push(`error: ${m}`)} />;
     }
     render(<LangProvider value="es"><Harness /></LangProvider>);
     return notices;
@@ -75,5 +75,21 @@ describe('Scenarios view (UI)', () => {
     await waitFor(() => expect(screen.queryByText('Search a part')).toBeNull());
     expect((await srv.call('GET', '/api/state')).body.scenarios.items).toHaveLength(1);
     expect(notices).toContain('Escenario borrado');
+  });
+
+  it('in English shows each scenario translated, and the original with a notice while Claude translates it (v1.32.0)', () => {
+    const base = { ...input('Work Orders', 'Abrir una orden'), id: 'a', createdAt: 1, updatedAt: 1, lang: 'es' as const };
+    const state: ScenariosState = {
+      modules: ['Work Orders'], reviews: [],
+      items: [
+        { ...base, translations: { en: { title: 'Open a work order', goal: '', preconditions: '', steps: ['Open the list', 'Click the first row'], testData: '', load: '', sla: 'p95 < 2 s', notes: '', requestNotes: [''] } } },
+        { ...base, id: 'b', title: 'Buscar una orden', translations: {} },
+      ],
+    };
+    render(<LangProvider value="en"><ScenariosView scenarios={state} translating={1} onChange={() => undefined} onNotice={() => undefined} onError={() => undefined} /></LangProvider>);
+    expect(screen.getByText('Open a work order')).toBeTruthy();
+    expect(screen.queryByText('Abrir una orden')).toBeNull();
+    expect(screen.getByText('Buscar una orden')).toBeTruthy();
+    expect(screen.getByText(/Translating 1 scenario into English with Claude/)).toBeTruthy();
   });
 });

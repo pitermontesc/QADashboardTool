@@ -260,7 +260,7 @@ export function App() {
   const applyPolled = useEffectEvent((next: AppState) => {
     const before = new Map(state?.automations.map((a) => [a.id, a]));
     const queueBefore = state?.queue;
-    setState((s) => (s ? { ...s, runs: next.runs, automations: next.automations, queue: next.queue, translating: next.translating, setup: next.setup ?? s.setup, update: next.update ?? s.update } : s));
+    setState((s) => (s ? { ...s, runs: next.runs, automations: next.automations, queue: next.queue, translating: next.translating, scenarios: next.scenarios, setup: next.setup ?? s.setup, update: next.update ?? s.update } : s));
     const current = state?.settings.language ?? 'es';
     for (const a of next.automations) {
       if (a.finishedAt !== null && before.get(a.id)?.finishedAt === null) {
@@ -429,9 +429,9 @@ export function App() {
     try {
       const saved = await api.saveSettings(settings);
       if (saved.language !== previous.language) {
-        // On a language change the server translates types, titles and notes, and starts translating Claude's reports.
+        // On a language change the server translates types, titles and notes, and starts translating Claude's reports and the scenarios.
         const next = await api.getState();
-        patch({ settings: next.settings, runs: next.runs, automations: next.automations, translating: next.translating });
+        patch({ settings: next.settings, runs: next.runs, automations: next.automations, translating: next.translating, scenarios: next.scenarios });
       } else patch({ settings: saved });
     } catch (error) {
       patch({ settings: previous });
@@ -792,6 +792,7 @@ export function App() {
         {tab === 'scenarios' && (
           <ScenariosView
             scenarios={state.scenarios}
+            translating={state.translating}
             onChange={(scenarios) => setState((s) => (s ? { ...s, scenarios } : s))}
             onNotice={notify}
             onError={notifyError}

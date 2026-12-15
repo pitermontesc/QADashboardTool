@@ -530,12 +530,31 @@ export interface ScenarioInput {
   /** Where the script is (path or link); empty while there is none. */
   script: string;
   notes: string;
+  /** Language the texts are written in; the server takes the app's language when it is missing. */
+  lang?: Lang;
+}
+
+/** The texts of a scenario a QA reads: what is translated when the app is in the other language. */
+export interface ScenarioText {
+  title: string;
+  goal: string;
+  preconditions: string;
+  steps: string[];
+  testData: string;
+  load: string;
+  sla: string;
+  notes: string;
+  /** The notes of each API call, in the order of `requests`. */
+  requestNotes: string[];
 }
 
 export interface Scenario extends ScenarioInput {
   id: string;
   createdAt: number;
   updatedAt: number;
+  lang: Lang;
+  /** Its texts in the other language, made with Claude when the app is viewed in it (v1.32.0). */
+  translations: Partial<Record<Lang, ScenarioText>>;
 }
 
 /** A review of the scenarios against the app (every two weeks). */

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { formatDmy } from '../../shared/dates';
 import {
-  COVERAGE_LABEL, KIND_LABEL, PRIORITY_LABEL, SCENARIO_REVIEW_DAYS, coverageByModule, reviewStatus, scenariosCsvRows, scenariosMarkdown, sortScenarios,
+  COVERAGE_LABEL, KIND_LABEL, PRIORITY_LABEL, SCENARIO_REVIEW_DAYS, coverageByModule, reviewStatus, scenarioIn, scenariosCsvRows, scenariosMarkdown, sortScenarios,
 } from '../../shared/scenarios';
 import { SCENARIO_COVERAGE, SCENARIO_PRIORITIES, type Scenario, type ScenarioCoverage, type ScenarioInput, type ScenarioPriority, type ScenariosState } from '../../shared/types';
 import { api } from '../api';
@@ -51,6 +51,7 @@ const TEXT = {
     method: 'Método', path: 'Ruta', baseline: 'Referencia',
     edit: 'Editar', remove: 'Borrar', confirm: '¿Confirmar?', removed: 'Escenario borrado', saved: 'Escenario guardado',
     showDetails: 'Ver detalle', hideDetails: 'Ocultar detalle',
+    translating: (n: number) => `Traduciendo ${n} ${n === 1 ? 'escenario' : 'escenarios'} al español con Claude… Mientras tanto se muestra el original.`,
   },
   en: {
     title: 'Critical scenarios',
@@ -91,6 +92,7 @@ const TEXT = {
     method: 'Method', path: 'Path', baseline: 'Baseline',
     edit: 'Edit', remove: 'Delete', confirm: 'Confirm?', removed: 'Scenario deleted', saved: 'Scenario saved',
     showDetails: 'Show details', hideDetails: 'Hide details',
+    translating: (n: number) => `Translating ${n} ${n === 1 ? 'scenario' : 'scenarios'} into English with Claude… The original is shown meanwhile.`,
   },
 };
 
@@ -105,16 +107,19 @@ interface CatalogFile {
   items: ScenarioInput[];
 }
 
-const toInput = ({ id: _id, createdAt: _c, updatedAt: _u, ...input }: Scenario): ScenarioInput => input;
+/** What is edited or exported: the texts in the language they are shown in, which `lang` names. */
+const toInput = ({ id: _id, createdAt: _c, updatedAt: _u, translations: _t, ...input }: Scenario): ScenarioInput => input;
 
 interface ScenariosViewProps {
   scenarios: ScenariosState;
+  /** Translations with Claude still queued or running (reports and scenarios). */
+  translating: number;
   onChange: (next: ScenariosState) => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }
 
-export function ScenariosView({ scenarios, onChange, onNotice, onError }: ScenariosViewProps) {
+export function ScenariosView({ scenarios, translating, onChange, onNotice, onError }: ScenariosViewProps) {
   const lang = useLang();
   const t = useText(TEXT);
   const now = useNow();
@@ -137,18 +142,22 @@ export function ScenariosView({ scenarios, onChange, onNotice, onError }: Scenar
   }, [armed]);
 
   const status = reviewStatus(scenarios.reviews, now);
-  const map = useMemo(() => coverageByModule(scenarios.items, scenarios.modules), [scenarios.items, scenarios.modules]);
+  // Each scenario in the app's language: as written, or its translation once Claude made it.
+  const shown = useMemo(() => scenarios.items.map((s) => scenarioIn(s, lang)), [scenarios.items, lang]);
+  const items = useMemo(() => shown.map((x) => x.scenario), [shown]);
+  const untranslated = shown.filter((x) => x.pending).length;
+  const map = useMemo(() => coverageByModule(items, scenarios.modules), [items, scenarios.modules]);
   const moduleNames = map.map((m) => m.module);
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return sortScenarios(scenarios.items).filter(
+    return sortScenarios(items).filter(
       (s) =>
         (!priority || s.priority === priority) &&
         (!coverage || s.coverage === coverage) &&
         (!module || s.module.trim().toLowerCase() === module.toLowerCase()) &&
         (!q || [s.title, s.module, s.goal, s.notes, ...s.steps, ...s.requests.map((r) => r.path)].join(' ').toLowerCase().includes(q)),
     );
-  }, [scenarios.items, query, priority, coverage, module]);
+  }, [items, query, priority, coverage, module]);
 
   const fail = (error: unknown): void => onError(error instanceof Error ? error.message : String(error));
   const replaceItem = (item: Scenario): void =>
@@ -196,9 +205,9 @@ export function ScenariosView({ scenarios, onChange, onNotice, onError }: Scenar
   };
 
   const stamp = new Date(now).toISOString().slice(0, 10);
-  const exportMd = (): void => download(`${lang === 'en' ? 'scenarios' : 'escenarios'}-${stamp}.md`, scenariosMarkdown(scenarios.items, scenarios.modules, lang, now), 'text/markdown');
+  const exportMd = (): void => download(`${lang === 'en' ? 'scenarios' : 'escenarios'}-${stamp}.md`, scenariosMarkdown(items, scenarios.modules, lang, now), 'text/markdown');
   const exportCsv = (): void =>
-    download(`${lang === 'en' ? 'scenarios' : 'escenarios'}-jmeter-${stamp}.csv`, `﻿${scenariosCsvRows(scenarios.items).map((row) => row.map(csvCell).join(',')).join('\r\n')}`, 'text/csv');
+    download(`${lang === 'en' ? 'scenarios' : 'escenarios'}-jmeter-${stamp}.csv`, `﻿${scenariosCsvRows(items).map((row) => row.map(csvCell).join(',')).join('\r\n')}`, 'text/csv');
   const exportJson = (): void => {
     const file: CatalogFile = { kind: 'qa-dashboard-scenarios', modules: scenarios.modules, items: sortScenarios(scenarios.items).map(toInput) };
     download(`${lang === 'en' ? 'scenarios' : 'escenarios'}-${stamp}.json`, JSON.stringify(file, null, 2), 'application/json');
@@ -330,6 +339,11 @@ export function ScenariosView({ scenarios, onChange, onNotice, onError }: Scenar
         </button>
       </div>
       <p className="hint scn-count">{t.count(list.length, scenarios.items.length)}</p>
+      {untranslated > 0 && translating > 0 && (
+        <p className="rep-translating hint">
+          <span className="spinner" /> {t.translating(untranslated)}
+        </p>
+      )}
 
       {scenarios.items.length === 0 ? (
         <div className="card empty-state"><p>{t.empty}</p></div>

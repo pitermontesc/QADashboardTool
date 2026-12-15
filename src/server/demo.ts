@@ -11,7 +11,7 @@ import type { AppOptions } from './app.js';
 import { buildTeamFile, writeTeamFile } from './team.js';
 import { appVersion } from './updates.js';
 import { automationTitle, runText } from './automation.js';
-import type { ClaudeLauncher, ReportTranslator } from './claudeRunner.js';
+import type { ClaudeLauncher, ReportTranslator, ScenarioTranslator } from './claudeRunner.js';
 import type { AssistantRunner } from './assistant.js';
 
 /**
@@ -492,6 +492,13 @@ export const demoTranslate: ReportTranslator = async (report) => {
   };
 };
 
+/** The demo's scenario "translation": the same dictionary as the reports. */
+export const demoTranslateScenario: ScenarioTranslator = async (text) => {
+  const tr = (value: string) => dictionary.get(value) ?? value;
+  return { ...text, title: tr(text.title), goal: tr(text.goal), preconditions: tr(text.preconditions), steps: text.steps.map(tr), testData: tr(text.testData),
+    load: tr(text.load), sla: tr(text.sla), notes: tr(text.notes), requestNotes: text.requestNotes.map(tr) };
+};
+
 /** What Claude "does" in each simulated run: [text or action, is a tool call]. */
 const SCRIPT: Record<AutomationKind, Array<[Bi, boolean]>> = {
   smoke: [
@@ -676,11 +683,11 @@ export const demoAssistant: AssistantRunner = async ({ context, messages, lang }
 };
 
 /** API options for demo mode: everything external is simulated. */
-export function demoAppOptions(dataDir: string, stepMs?: number): Pick<AppOptions, 'fetchImpl' | 'launchClaude' | 'translateReport' | 'assistant' | 'demo' | 'laneGapMs' | 'profileFile'> {
+export function demoAppOptions(dataDir: string, stepMs?: number): Pick<AppOptions, 'fetchImpl' | 'launchClaude' | 'translateReport' | 'translateScenario' | 'assistant' | 'demo' | 'laneGapMs' | 'profileFile'> {
   // A short pause between queued runs, so the queue can be shown in a few minutes.
   // The demo's QA profile lives in its own folder: it never touches the tester's real one.
   return {
-    fetchImpl: demoFetch, launchClaude: demoLauncher(dataDir, stepMs), translateReport: demoTranslate, assistant: demoAssistant, demo: true, laneGapMs: 5_000,
+    fetchImpl: demoFetch, launchClaude: demoLauncher(dataDir, stepMs), translateReport: demoTranslate, translateScenario: demoTranslateScenario, assistant: demoAssistant, demo: true, laneGapMs: 5_000,
     profileFile: path.join(dataDir, 'avm-qa-profile.json'),
   };
 }

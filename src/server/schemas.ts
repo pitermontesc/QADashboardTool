@@ -82,6 +82,20 @@ export const scenarioInputSchema = z.object({
   coverage: z.enum(SCENARIO_COVERAGE).default('none'),
   script: text(500),
   notes: text(4000),
+  lang: z.enum(LANGUAGES).optional(),
+});
+
+/** A scenario's texts as Claude translated them: same shape, every text present. */
+export const scenarioTextSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  goal: z.string().trim().max(2000),
+  preconditions: z.string().trim().max(2000),
+  steps: z.array(z.string().trim().min(1).max(500)).max(50),
+  testData: z.string().trim().max(2000),
+  load: z.string().trim().max(500),
+  sla: z.string().trim().max(200),
+  notes: z.string().trim().max(4000),
+  requestNotes: z.array(z.string().trim().max(1000)).max(100),
 });
 
 export const scenarioModulesSchema = z.object({ modules: z.array(z.string().trim().max(80)).max(200) });

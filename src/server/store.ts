@@ -10,9 +10,9 @@ import { parseJiraBoardUrl } from '../shared/jiraBoard.js';
 import {
   LANGUAGES, type AppState, type Automation, type Backup, type BackupInfo, type JiraConnection, type JiraState, type JiraStep, type JiraTicket, type Lang,
   type QueueBatchDone, type QueueItem, type QueueState, type ReportBug, type ReportBugEdit, type ReportTranslation, type Settings, type TestRun, type TestRunInput,
-  type Scenario, type ScenarioInput, type ScenariosState,
+  type Scenario, type ScenarioInput, type ScenarioText, type ScenariosState,
 } from '../shared/types.js';
-import { MAX_SCENARIO_REVIEWS } from '../shared/scenarios.js';
+import { MAX_SCENARIO_REVIEWS, sameScenarioText, scenarioText, withScenarioText } from '../shared/scenarios.js';
 
 export interface JiraCredentials {
   site: string;
@@ -79,6 +79,30 @@ const emptyData = (): StoreData => ({
 
 /** Same module and title (ignoring case and spaces): the same scenario, for an import that merges. */
 const scenarioKey = (s: Pick<ScenarioInput, 'module' | 'title'>): string => `${s.module.trim().toLowerCase()}\u0000${s.title.trim().toLowerCase()}`;
+
+/** A new scenario, written in the language it says or else the app's. */
+const newScenario = ({ lang, ...input }: ScenarioInput, appLang: Lang, now: number): Scenario => ({
+  ...input, id: randomUUID(), createdAt: now, updatedAt: now, lang: lang ?? appLang, translations: {},
+});
+
+/**
+ * A scenario after an edit. Its translations stay while its texts do not change, so changing the
+ * coverage or the script does not translate it again.
+ */
+function revisedScenario(current: Scenario, { lang, ...input }: ScenarioInput, appLang: Lang, now: number): Scenario {
+  const writtenIn = lang ?? appLang;
+  const text = scenarioText(input);
+  const base = { id: current.id, createdAt: current.createdAt, updatedAt: now };
+  if (writtenIn === current.lang) {
+    return { ...input, ...base, lang: current.lang, translations: sameScenarioText(text, scenarioText(current)) ? current.translations : {} };
+  }
+  // Edited while shown in its translation, texts untouched (coverage, script…): its original texts stay.
+  if (sameScenarioText(text, current.translations[writtenIn])) {
+    return { ...withScenarioText(input, scenarioText(current), current.lang), ...base, lang: current.lang, translations: current.translations };
+  }
+  // Rewritten in the other language: that is its original now, and the old translation no longer fits.
+  return { ...input, ...base, lang: writtenIn, translations: {} };
+}
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 
@@ -160,8 +184,16 @@ export class Store {
       // Settings from before v1.9.0 have no language; before v1.17.2 the orchestrator skill had no prefix; before v1.28.0, no [TC] status.
       settings: withCurrentQa({ ...base.settings, ...saved.settings }),
       jira: { ...base.jira, ...saved.jira },
-      // Files from before v1.30.0 have no scenarios.
-      scenarios: { ...base.scenarios, ...saved.scenarios },
+      // Files from before v1.30.0 have no scenarios; scenarios from before v1.32.0 have no language or translations.
+      scenarios: {
+        ...base.scenarios,
+        ...saved.scenarios,
+        items: (saved.scenarios?.items ?? []).map((s) => ({
+          ...s,
+          lang: s.lang ?? guessLang([s.title, s.goal, s.preconditions, ...s.steps].join(' ')),
+          translations: s.translations ?? {},
+        })),
+      },
       // Tickets cached before v1.15.0 have no priority or creation date.
       jiraCache: {
         ...base.jiraCache,
@@ -335,8 +367,7 @@ export class Store {
   }
 
   createScenario(input: ScenarioInput): Scenario {
-    const now = Date.now();
-    const scenario: Scenario = { ...input, id: randomUUID(), createdAt: now, updatedAt: now };
+    const scenario = newScenario(input, this.data.settings.language, Date.now());
     this.data.scenarios = { ...this.data.scenarios, items: [...this.data.scenarios.items, scenario] };
     this.persist();
     return scenario;
@@ -345,7 +376,20 @@ export class Store {
   updateScenario(id: string, input: ScenarioInput): Scenario | null {
     const current = this.data.scenarios.items.find((s) => s.id === id);
     if (!current) return null;
-    const scenario: Scenario = { ...input, id, createdAt: current.createdAt, updatedAt: Date.now() };
+    const scenario = revisedScenario(current, input, this.data.settings.language, Date.now());
+    this.data.scenarios = { ...this.data.scenarios, items: this.data.scenarios.items.map((s) => (s.id === id ? scenario : s)) };
+    this.persist();
+    return scenario;
+  }
+
+  /**
+   * Saves a scenario's translation, unless the scenario changed (or was deleted) while Claude
+   * translated it: then the translation is of texts it no longer has.
+   */
+  saveScenarioTranslation(id: string, lang: Lang, text: ScenarioText, updatedAt: number): Scenario | null {
+    const current = this.data.scenarios.items.find((s) => s.id === id);
+    if (!current || current.updatedAt !== updatedAt || current.lang === lang) return null;
+    const scenario: Scenario = { ...current, translations: { ...current.translations, [lang]: text } };
     this.data.scenarios = { ...this.data.scenarios, items: this.data.scenarios.items.map((s) => (s.id === id ? scenario : s)) };
     this.persist();
     return scenario;
@@ -390,12 +434,12 @@ export class Store {
     for (const input of items) {
       const existing = byKey.get(scenarioKey(input));
       if (existing) {
-        const scenario: Scenario = { ...input, id: existing.id, createdAt: existing.createdAt, updatedAt: now };
+        const scenario = revisedScenario(existing, input, this.data.settings.language, now);
         next[next.indexOf(existing)] = scenario;
         byKey.set(scenarioKey(input), scenario);
         updated++;
       } else {
-        const scenario: Scenario = { ...input, id: randomUUID(), createdAt: now, updatedAt: now };
+        const scenario = newScenario(input, this.data.settings.language, now);
         next.push(scenario);
         byKey.set(scenarioKey(input), scenario);
         added++;
