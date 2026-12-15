@@ -145,7 +145,17 @@ src/
   desktop/   Electron main process (desktop window)
   client/    React UI
 tests/       Statistics, API (real server on a temporary port) and UI (jsdom)
+performance/ Submodule: the JMeter scripts of the critical scenarios (private repository)
 ```
+
+`performance/` is a git submodule pointing to a **private** repository, `avm-perf`: the plans name the test environment, its Keycloak client and the AVM API, which must not be public. This repository only records which commit of it goes with each version. With access to it:
+
+```bash
+git clone --recurse-submodules https://github.com/pitermontesc/QADashboardTool.git
+git submodule update --init performance   # in a copy cloned without it
+```
+
+Without access the folder stays empty and the app works the same: it neither builds nor packages it. After committing inside `performance/`, push there first, then commit the new submodule pointer here.
 
 ### Decisions
 

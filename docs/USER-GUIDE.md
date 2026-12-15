@@ -515,6 +515,8 @@ The **Scenarios** view (`⌘5`) keeps the critical and main flows of the app und
 
 **Language.** Each scenario is shown in the app's language. A scenario written in the other language is translated by Claude once, in the background (the view says *Translating N scenarios…* and shows the original meanwhile), and the translation is kept: changing the coverage or the script keeps it, editing a text translates it again. API paths, methods, numbers and screen names stay as they are. Module names are not translated: name modules as the app's screens (Work Orders, Parts…).
 
+**Where the scripts live.** The JMeter scripts of the AVM scenarios are kept in the private `avm-perf` repository, which this project includes as its `performance/` folder (a git submodule): they are not lost with a Mac and the team shares one copy. Each scenario's **Script** field holds the path from the project, for example `performance/work-orders/wo-detail.jmx`.
+
 **Export and share.** **Markdown** writes a document to read or share with the team (coverage table and every scenario); **CSV for JMeter** writes one row per API call (scenario, method, path, notes, baseline, SLA, load), to build the test plan; **JSON** writes the catalog, and **Import** loads one into another QA's app: scenarios with the same module and title are updated, the rest are added. Scenarios are part of the data file, so the automatic copies keep them.
 
 ## 7. Search, edit, duplicate and delete runs
