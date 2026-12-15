@@ -370,7 +370,7 @@ How the verdict maps to the run result:
 | Regression | ★ Regression | GO, GO W/C → **Passed** · NO-GO → **Failed** · BLOCKED → **Blocked** |
 | QA orchestrator | Functional (with the ticket) | PASSED and PASSED W/F → **Passed** · FAILED → **Failed** · BLOCKED → **Blocked** |
 
-The dashboard also shows them in the **Automated QA runs** section:
+The dashboard also shows them in the **Automated QA runs** section. It lists **every run of today** (in progress, or started or finished today) and says how many there are; with fewer than 6, it goes on with the latest ones of earlier days:
 
 !["Automated QA runs" section: smoke running on STG, AVM-7061 orchestrator PASSED W/F, QA smoke GO and regression NO-GO](img/20-automated-qa-runs.png)
 
@@ -465,7 +465,7 @@ Below the KPIs:
 - **Highlighted suites** (types with ★): result, title, date and environment of the **latest** run, and how many there were in the period.
 - **Activity**: bars per day (7 and 30 days) or per week (90 days and All), colored by result. Hover over a bar to see the details.
 - **By test type**: how many runs of each type and with what result.
-- **Latest runs**: the 8 most recent.
+- **Latest runs**: all your runs, newest first, 8 per page. **Older →** and **← Newer** move through them. To search or filter, use the **Runs** tab.
 
 ### Team view
 

@@ -2,6 +2,14 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.34.0] - 2026-12-15
+
+### Added
+- **Latest runs has pages.** The dashboard section showed only the 8 most recent runs. **Older →** and **← Newer** now go through all of them, 8 at a time, and the header says which ones you are seeing.
+
+### Fixed
+- **Automated QA runs hid part of the day.** The dashboard section showed only the 6 latest runs, so on a busy day the first ones were missing. It now lists every run of the day, with how many there are, and still shows the latest ones of earlier days when today has fewer than 6.
+
 ## [1.33.0] - 2026-12-15
 
 ### Added

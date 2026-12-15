@@ -155,6 +155,8 @@ main{max-width:1240px;margin:0 auto;padding:26px 28px 70px}
 .major-run.btn-row{justify-content:flex-start}
 .major .meta+.major-run{margin-top:12px}
 .automations{margin-bottom:14px}
+.pager{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-left:auto}
+.auto-today{white-space:nowrap;font-weight:600;margin-left:auto}
 .auto-list{list-style:none;margin:0;padding:0}
 .auto-row{display:grid;grid-template-columns:96px minmax(120px,1.2fr) 120px minmax(0,3fr) 68px;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
 .auto-row:first-child{border-top:none}

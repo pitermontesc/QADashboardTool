@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { RESULT_META, resultLabel } from '../../shared/defaults';
 import { formatDmy, greeting, longDate, parseYmd, relativeDay, relativeTime, toYmd } from '../../shared/dates';
 import {
-  bugKeysByRun, countedRuns, buildBuckets, countByTicket, countByType, filterByPeriod, lastRunByType, sortRuns, summarize,
+  bugKeysByRun, countedRuns, buildBuckets, countByTicket, countByType, filterByPeriod, lastRunByType, summarize,
   type Bucket, type Period, type ResultCounts,
 } from '../../shared/stats';
 import { canOrchestrate, orchestratorCommand, isRegressionType, isSmokeType, siteForStatus } from '../../shared/orchestrator';
@@ -12,10 +12,11 @@ import { queuePosition, queuedOf, ticketsToValidate } from '../../shared/queue';
 import { QueuePanel } from './Queue';
 import { SetupBanner } from './SetupCard';
 import { Automations, elapsedMin, runningOf } from './Automations';
+import { LatestRuns } from './LatestRuns';
 import { useLang, useText } from '../i18n';
 import { useNow } from '../useNow';
 import { Icon } from './icons';
-import { findType, JiraStatus, MOD, ResultPill, RunsTable, ticketTone } from './ui';
+import { findType, JiraStatus, MOD, ResultPill, ticketTone } from './ui';
 import { TodayPanel } from './TodayPanel';
 import { bestWeek, bucketSummaries, change, dayStreak, nextStep, previousPeriod, type Change } from '../../shared/momentum';
 import { DEFAULT_DAILY_GOAL } from '../../shared/defaults';
@@ -95,7 +96,6 @@ const TEXT = {
     activity: (daily: boolean, weeks: number) => `Actividad ${daily ? 'por día' : `por semana (últimas ${weeks})`}`,
     byType: 'Por tipo de test',
     noneInPeriodRuns: 'Sin ejecuciones en el período.',
-    latest: 'Últimos registros',
     versus: (p: Period) => `vs ${p} días antes`,
     records: 'Récords',
     bestWeek: (n: number, from: string) => `mejor semana: ${n} ${n === 1 ? 'registro' : 'registros'} (semana del ${from})`,
@@ -173,7 +173,6 @@ const TEXT = {
     activity: (daily: boolean, weeks: number) => `Activity ${daily ? 'per day' : `per week (last ${weeks})`}`,
     byType: 'By test type',
     noneInPeriodRuns: 'No runs in the period.',
-    latest: 'Latest runs',
     versus: (p: Period) => `vs the previous ${p} days`,
     records: 'Records',
     bestWeek: (n: number, from: string) => `best week: ${n} ${n === 1 ? 'run' : 'runs'} (week of ${from})`,
@@ -552,7 +551,6 @@ export function Dashboard({
       byType: countByType(inPeriod),
       lastByType: lastRunByType(counted),
       perTicket: countByTicket(runs),
-      recent: sortRuns(runs).slice(0, 8),
       todayCount: todayRuns.length,
       previous: previousPeriod(runs, period, today, bugKeys),
       streak: dayStreak(runs, today),
@@ -802,12 +800,7 @@ export function Dashboard({
         </div>
       </div>
 
-      <div className="card">
-        <h3>{t.latest}</h3>
-        <div className="tablewrap">
-          <RunsTable runs={view.recent} settings={settings} />
-        </div>
-      </div>
+      <LatestRuns runs={runs} settings={settings} />
     </section>
   );
 }

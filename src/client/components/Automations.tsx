@@ -1,4 +1,4 @@
-import { relativeTime } from '../../shared/dates';
+import { relativeTime, startOfDay } from '../../shared/dates';
 import type { Automation, AutomationKind, Lang, TestRun, Verdict } from '../../shared/types';
 import { Icon } from './icons';
 import { useLang, useText } from '../i18n';
@@ -34,7 +34,12 @@ export const elapsedMin = (a: Automation, now = Date.now()): number => Math.max(
 
 /** After this long without a report, assume Claude never reported. */
 const STALE_MS = 12 * 60 * 60_000;
+/** The latest ones always shown, also from earlier days, so the section is not empty in the morning. */
 const SHOWN = 6;
+
+const isStale = (a: Automation, now: number): boolean => a.finishedAt === null && now - a.startedAt > STALE_MS;
+/** Worked on today: in progress, or started or finished today (one launched last night may end today). */
+const isOfToday = (a: Automation, now: number): boolean => Math.max(a.startedAt, a.finishedAt ?? (isStale(a, now) ? 0 : now)) >= startOfDay(new Date(now)).getTime();
 
 export const KIND_LABEL: Record<Lang, Record<AutomationKind, string>> = {
   es: { smoke: 'Smoke', regression: 'Regression', orchestrator: 'Orquestador' },
@@ -45,6 +50,7 @@ const TEXT = {
   es: {
     title: 'Ejecuciones de QA automatizadas',
     sub: 'Smoke, regresión y validación de tickets que corren solas con Claude. Cada una aparece en Registros al lanzarla y se completa con su veredicto. Pulsa una para ver su reporte QA.',
+    today: (n: number) => `${n} hoy`,
     stale: 'Sin resultado', running: 'En curso', launched: (min: number) => `Corriendo en segundo plano · ${min} min`,
     viewReport: 'Ver el reporte QA', viewReportOf: (what: string) => `Ver el reporte QA de ${what}`,
     openLink: 'Abrir el reporte', dismiss: 'Detener y descartar esta ejecución',
@@ -52,6 +58,7 @@ const TEXT = {
   en: {
     title: 'Automated QA runs',
     sub: 'Smoke tests, regressions and ticket validations that Claude runs on its own. Each one shows up in Runs when launched and is completed with its verdict. Click one to see its QA report.',
+    today: (n: number) => `${n} today`,
     stale: 'No result', running: 'Running', launched: (min: number) => `Running in the background · ${min} min`,
     viewReport: 'View QA report', viewReportOf: (what: string) => `View QA report for ${what}`,
     openLink: 'Open the report', dismiss: 'Stop and dismiss this run',
@@ -80,6 +87,7 @@ export function Automations({ automations, runs, onDismiss, onOpen }: Automation
   const now = useNow();
   if (automations.length === 0) return null;
   const byId = new Map(runs.map((r) => [r.id, r]));
+  const today = automations.filter((a) => isOfToday(a, now)).length;
 
   return (
     <div className="card automations">
@@ -90,11 +98,12 @@ export function Automations({ automations, runs, onDismiss, onOpen }: Automation
             <span className="hint">{t.sub}</span>
           </div>
         </div>
+        {today > 0 && <span className="hint auto-today">{t.today(today)}</span>}
       </div>
       <ul className="auto-list">
-        {automations.slice(0, SHOWN).map((a) => {
+        {automations.filter((a, i) => i < SHOWN || a.finishedAt === null || isOfToday(a, now)).map((a) => {
           const running = a.finishedAt === null;
-          const stale = running && now - a.startedAt > STALE_MS;
+          const stale = isStale(a, now);
           const run = a.runId ? byId.get(a.runId) : undefined;
           return (
             <li key={a.id} className="auto-row" onClick={() => onOpen(a)} title={t.viewReport}>
