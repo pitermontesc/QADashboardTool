@@ -599,22 +599,23 @@ Passwords are kept encrypted with a key macOS keeps in the Keychain for this app
 
 ### Work report
 
-A record of what you tested in a week or a month, to keep and to share (for example, a monthly update in the team channel). It is in **Types & settings → Work report**:
+A record of what you did in a sprint, a week or a month, to keep and to share (for example, a monthly update in the team channel). It is in **Types & settings → Work report**:
 
-1. Pick the period: **This week**, **Last week**, **This month** or **Last month** (weeks run Monday to Sunday). The card shows what the period has: tickets, smoke tests, regressions, bugs and runs.
+1. Pick the period: **This sprint**, **Last sprint**, **This week**, **Last week**, **This month** or **Last month**. Sprints take their names and dates from your Jira board, so they appear only when Jira is connected with a board link; weeks run Monday to Sunday. The card shows what the period has: TCs created and executed, tickets, smoke tests, regressions, bugs and runs.
 2. Pick the report language: **Español** or **English**. It starts in the app language.
 3. **Save report (HTML)** saves a file (the app asks you where), such as `qa-report-2026-11.html`. It opens in any browser, with no internet and nothing to install, and prints cleanly to PDF from the browser.
 4. **Copy summary for Slack** copies a short text to paste in the channel: the headline numbers, each ticket with its final verdict, and the bugs with a Jira key.
 
 What the report has:
 
-- **Summary:** runs, cases, pass rate, bugs and testing time, counted like the dashboard: runs in test mode stay out, and a bug with the same Jira key in several reports counts once.
+- **TCs created:** your `[TC]` items in Jira (one per testomat.io case) created in the period. A TC carried over to another sprint counts only in the sprint it was created in. Without Jira, or if it does not answer, the report comes out without this number and the card says why.
+- **Summary:** runs, TCs executed (the cases of your runs), pass rate, bugs and testing time, counted like the dashboard: runs in test mode stay out, and a bug with the same Jira key in several reports counts once.
 - **Validated tickets:** each ticket the orchestrator validated, **once**, with its final verdict. After a retest it also shows every verdict in order (for example, FAILED → PASSED). Tickets run with **Full** say so.
 - **Smoke tests** and **regressions:** date, site or test run, verdict, build and Pass / Fail / Blocked.
 - **Reported bugs:** from the QA reports, with their Jira key, severity and where they were found.
 - **Other logged runs:** the runs you logged by hand, by test type.
 
-**Automatic copies.** When a week or a month ends, the next time the app is open it saves that period's report on its own, in the **reports** folder next to the data file (`~/Library/Application Support/QA Dashboard/reports/`). It saves each period once, in the app language, and only if you tested something in it. A file already there is never rewritten, so each report keeps what it said when its period closed. The card lists the last ones and shows the folder; **Help → Open the data folder** opens it in Finder.
+**Automatic copies.** When a sprint, a week or a month ends, the next time the app is open it saves that period's report on its own, in the **reports** folder next to the data file (`~/Library/Application Support/QA Dashboard/reports/`). It saves each period once, in the app language, and only if you did something in it. A sprint counts as ended when the next one starts. If Jira is failing, the copy waits up to 3 days for the TCs created. A file already there is never rewritten, so each report keeps what it said when its period closed. The card lists the last ones and shows the folder; **Help → Open the data folder** opens it in Finder.
 
 ### Automatic copies
 

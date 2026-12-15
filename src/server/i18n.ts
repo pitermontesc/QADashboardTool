@@ -27,6 +27,8 @@ const ES: ReadonlyArray<[RegExp, (...groups: string[]) => string]> = [
   [/^That run is still in progress$/, () => 'Esa ejecución todavía está en curso'],
   [/^Each bug needs a title$/, () => 'Cada bug necesita un título'],
   [/^Connect Jira \(site, email and API token\) in Types & settings first$/, () => 'Primero conecta Jira (sitio, email y API token) en Tipos y ajustes'],
+  [/^Connect Jira with a board link in Types & settings to report by sprint$/, () => 'Conecta Jira con el link de un board en Tipos y ajustes para el informe por sprint'],
+  [/^The Jira board has no such sprint$/, () => 'El board de Jira no tiene ese sprint'],
   [/^Jira did not find your user$/, () => 'Jira no encontró tu usuario'],
   [/^Jira did not return your accountId$/, () => 'Jira no devolvió tu accountId'],
   [/^Jira did not find users$/, () => 'Jira no encontró usuarios'],

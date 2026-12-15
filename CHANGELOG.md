@@ -2,6 +2,14 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.33.0] - 2026-12-15
+
+### Added
+- **Work report by sprint, with the test cases created.** In **Types & settings → Work report**, **This sprint** and **Last sprint** come first, with the dates of the connected Jira board; weeks and months are still there. The report, its summary for Slack and the card now say how many **TCs were created** in the period (your `[TC]` items in Jira) next to the **TCs executed**, which used to be called cases. A TC carried over to the next sprint counts only in the one it was created in. Without Jira the report comes out as before, without that number. The app also keeps the report of each finished sprint on its own.
+
+### Fixed
+- When a work report could not be prepared, its card stayed on "Preparing the report…". It now says that it failed.
+
 ## [1.32.0] - 2026-12-15
 
 ### Fixed

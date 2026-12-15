@@ -391,7 +391,7 @@ export function SettingsView({ state, jiraLoading, onSaveSettings, onSaveJira, o
             </label>
           </div>
 
-          <WorkReportCard onNotice={onNotice} onError={onError} />
+          <WorkReportCard bySprint={state.jira.hasToken && state.jira.board !== ''} onNotice={onNotice} onError={onError} />
 
           <div className="card">
             <h3>{t.backup}</h3>

@@ -4,7 +4,8 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listSavedReports, saveFinishedReports } from '../src/server/workReports';
 import type { Automation, TestRun, TestType } from '../src/shared/types';
-import { buildWorkReport, reportPeriod, workReportHtml, workReportText, type WorkReportInput } from '../src/shared/workReport';
+import { buildWorkReport, periodFileName, periodName, reportPeriod, sprintPeriod, workReportHtml, workReportText, type WorkReportInput } from '../src/shared/workReport';
+import { addDays, toYmd } from '../src/shared/dates';
 import { startServer } from './helpers';
 
 /**
@@ -18,6 +19,14 @@ import { startServer } from './helpers';
  * - The channel text has the headline numbers and the tickets with their final verdict.
  * - When a week or a month ends, the app keeps its report once in `reports/`, only if something
  *   was tested, and never rewrites a file already there.
+ *
+ * Contract added by sprint (v1.33.0, asked by the QA for the PM: "TCs created, TCs executed, by sprint"):
+ * - A report can cover a sprint of the connected Jira board, this one or one before it: whole local days,
+ *   and no day belongs to two sprints.
+ * - It says how many test cases were created in the period: the [TC] `Tests` items the connected user created
+ *   in it, so one carried over to the next sprint counts once. The cases of the runs are the TCs executed.
+ * - Without Jira, or when it fails, the week and the month still come out, without that number and saying why.
+ * - A finished sprint's report is kept like the others. While Jira fails, a copy waits up to 3 days for the number.
  */
 
 const TYPES: TestType[] = [
@@ -203,7 +212,9 @@ describe('GET /api/work-report and /api/work-reports', () => {
     expect(status).toBe(200);
     expect(body.name).toBe(`qa-report-${reportPeriod('month', new Date()).from.slice(0, 7)}.html`);
     expect(body.empty).toBe(false);
-    expect(body.counts).toEqual({ tickets: 1, smokes: 1, regressions: 0, bugs: 2, runs: 4 });
+    // 4+1, 5 and 20+2 cases; Jira is not connected, so the created ones are unknown.
+    expect(body.counts).toEqual({ tcsCreated: null, tcsExecuted: 32, tickets: 1, smokes: 1, regressions: 0, bugs: 2, runs: 4 });
+    expect(body.jiraError).toBeNull();
     expect(body.text).toContain('AVM-7012');
     expect(body.html).toContain('<html lang="en">');
     const older = await srv.call('GET', '/api/work-report?span=month&back=3&lang=es');
@@ -226,5 +237,156 @@ describe('GET /api/work-report and /api/work-reports', () => {
     const after = await srv.call('GET', '/api/work-reports');
     expect(after.body.items.map((i: { name: string }) => i.name).sort()).toEqual(['qa-report-2026-11.html', 'qa-report-week-2026-11-23.html']);
     expect(after.body.dir.endsWith('/reports')).toBe(true);
+  });
+});
+
+describe('Sprint periods', () => {
+  const sprint = (name: string, start: Date, end: Date) => ({ name, start: start.getTime(), end: end.getTime() });
+  // As Jira gives them: each ends at midnight, or the morning the next one starts.
+  const sprints = [
+    sprint('2026 Q4-5 (11/25-12/8)', new Date(2026, 10, 25, 11, 45), new Date(2026, 11, 9, 0, 0)),
+    sprint('2026 Q4-6 (12/9-12/22)', new Date(2026, 11, 9, 11, 24), new Date(2026, 11, 23, 9, 0)),
+    sprint('2026 Q4-4 (11/11-11/24)', new Date(2026, 10, 11, 11, 19), new Date(2026, 10, 25, 14, 0)),
+  ];
+
+  it('takes the running sprint and the ones before it, in whole days that do not overlap', () => {
+    const today = new Date(2026, 11, 15);
+    expect(sprintPeriod(sprints, today)).toEqual({ span: 'sprint', name: '2026 Q4-6 (12/9-12/22)', from: '2026-12-09', to: '2026-12-22' });
+    expect(sprintPeriod(sprints, today, 1)).toMatchObject({ from: '2026-11-25', to: '2026-12-08' });
+    // It ended in the afternoon of the day the next one started: that day is the next one's.
+    expect(sprintPeriod(sprints, today, 2)).toMatchObject({ from: '2026-11-11', to: '2026-11-24' });
+    expect(sprintPeriod(sprints, today, 3)).toBeNull();
+    expect(sprintPeriod([], today)).toBeNull();
+  });
+
+  it('the new sprint is the current one from its first day, before its hour', () => {
+    expect(sprintPeriod(sprints, new Date(2026, 11, 9, 8, 0))).toMatchObject({ from: '2026-12-09' });
+    expect(sprintPeriod(sprints, new Date(2026, 11, 8, 23, 0))).toMatchObject({ from: '2026-11-25' });
+  });
+
+  it('is named as in Jira, without saying sprint twice', () => {
+    const period = sprintPeriod(sprints, new Date(2026, 11, 15))!;
+    expect(periodName(period, 'es')).toBe('sprint 2026 Q4-6 (12/9-12/22)');
+    expect(periodName({ ...period, name: 'Sprint 24' }, 'en')).toBe('Sprint 24');
+    expect(periodFileName(period)).toBe('qa-report-sprint-2026-12-09');
+  });
+});
+
+describe('Test cases created', () => {
+  const SPRINT = { span: 'sprint', name: 'Sprint 24', from: '2026-11-11', to: '2026-11-24' } as const;
+  const at = [new Date(2026, 10, 10, 23, 59), new Date(2026, 10, 11, 0, 0), new Date(2026, 10, 24, 23, 59), new Date(2026, 10, 25, 0, 0)].map((d) => d.getTime());
+
+  it('counts the ones created on the days of the period, next to the executed ones', () => {
+    const report = buildWorkReport({ ...november(), tcsCreatedAt: at }, SPRINT);
+    expect(report.tcsCreated).toBe(2);
+    expect(workReportText(report, 'en')).toContain('• 2 TCs created\n• 22 TCs executed, ');
+    expect(workReportText(report, 'es')).toContain('• 2 TCs creados\n• 22 TCs ejecutados, ');
+    expect(workReportHtml(report, 'es')).toContain('TCs creados');
+  });
+
+  it('does not say zero when Jira could not say', () => {
+    const report = buildWorkReport({ ...november(), tcsCreatedAt: null }, SPRINT);
+    expect(report.tcsCreated).toBeNull();
+    expect(workReportText(report, 'en')).not.toContain('created');
+    expect(workReportHtml(report, 'en')).not.toContain('TCs created');
+  });
+
+  it('a period with only created test cases is not empty', () => {
+    const report = buildWorkReport({ ...november(), runs: [], automations: [], tcsCreatedAt: at }, SPRINT);
+    expect(workReportText(report, 'en')).toBe('*QA work report · Sprint 24* (Ana QA)\n• 2 TCs created');
+  });
+});
+
+describe('Work report by sprint, from Jira', () => {
+  const day = (days: number) => addDays(new Date(new Date().setHours(12, 0, 0, 0)), days);
+  const sprintOf = (id: number, name: string, start: Date, originBoardId = 1) => ({ id, name, startDate: start.toISOString(), endDate: addDays(start, 14).toISOString(), originBoardId });
+  let jiraDown = false;
+  const asked: string[] = [];
+  /** Board 1 gives its sprints in two pages, with one of another board; the [TC] search gives two pages. */
+  const jira: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/board/1/sprint')) {
+      const all = [sprintOf(1, 'Sprint 23', day(-19)), sprintOf(9, 'Another team', day(-1), 7), sprintOf(2, 'Sprint 24', day(-5))];
+      const startAt = Number(url.searchParams.get('startAt'));
+      return Response.json({ values: all.slice(startAt, startAt + 2), isLast: startAt + 2 >= all.length });
+    }
+    if (url.pathname === '/rest/api/3/search/jql' && url.searchParams.get('jql')!.includes('issuetype = Tests')) {
+      if (jiraDown) return new Response('{}', { status: 500 });
+      asked.push(url.searchParams.get('jql')!);
+      const tc = (summary: string, when: Date) => ({ key: 'AVM-1', fields: { summary, created: when.toISOString() } });
+      return url.searchParams.get('nextPageToken')
+        ? Response.json({ issues: [tc('[TC] third', day(0)), tc('[TC] last sprint', day(-6))] })
+        : Response.json({ issues: [tc('[TC] first', day(-5)), tc('[TC] second', day(-1)), tc('Performance plan', day(-1))], nextPageToken: 'p2' });
+    }
+    return new Response('{}', { status: 404 });
+  };
+  const connect = (srv: Awaited<ReturnType<typeof startServer>>, board: string) =>
+    srv.call('PUT', '/api/jira/config', { site: 'https://example.atlassian.net', email: 'qa@example.com', jql: '', board, token: 'good' });
+  const BOARD = 'https://example.atlassian.net/jira/software/c/projects/AVM/boards/1';
+
+  it('reports this sprint and the last one with their own created test cases', async () => {
+    const srv = await startServer({ fetchImpl: jira });
+    await connect(srv, BOARD);
+    const now = await srv.call('GET', '/api/work-report?span=sprint&back=0&lang=es');
+    expect(now.status).toBe(200);
+    expect(now.body).toMatchObject({ label: 'Sprint 24', name: `qa-report-sprint-${toYmd(day(-5))}.html`, empty: false, jiraError: null, counts: { tcsCreated: 3, tcsExecuted: 0 } });
+    expect(asked.at(-1)).toContain('reporter = currentUser()');
+    const last = await srv.call('GET', '/api/work-report?span=sprint&back=1&lang=es');
+    expect(last.body).toMatchObject({ label: 'Sprint 23', counts: { tcsCreated: 1 } });
+    expect((await srv.call('GET', '/api/work-report?span=sprint&back=2')).status).toBe(404);
+    await srv.close();
+  });
+
+  it('without a board, says what to connect', async () => {
+    const srv = await startServer({ fetchImpl: jira });
+    expect((await srv.call('GET', '/api/work-report?span=sprint')).status).toBe(409);
+    await connect(srv, '');
+    expect((await srv.call('GET', '/api/work-report?span=sprint')).status).toBe(409);
+    await srv.close();
+  });
+
+  it('when Jira fails, the month still comes out and says why the number is missing', async () => {
+    const srv = await startServer({ fetchImpl: jira });
+    await connect(srv, BOARD);
+    jiraDown = true;
+    const { status, body } = await srv.call('GET', '/api/work-report?span=month&lang=en');
+    jiraDown = false;
+    expect(status).toBe(200);
+    expect(body.counts.tcsCreated).toBeNull();
+    expect(body.jiraError).not.toBe('');
+    expect(typeof body.jiraError).toBe('string');
+    await srv.close();
+  });
+
+  it('keeps the finished sprint; while Jira fails it waits, up to 3 days', async () => {
+    const started = async (ago: number, fetchImpl: typeof fetch) => {
+      const srv = await startServer({ fetchImpl, firstReportSaveMs: 150 });
+      await connect(srv, BOARD);
+      const { body: state } = await srv.call('GET', '/api/state');
+      const tested = await srv.call('POST', '/api/runs', { ...run(toYmd(day(-ago - 3))), typeId: state.settings.types[0].id });
+      expect(tested.status).toBeLessThan(300);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const { body } = await srv.call('GET', '/api/work-reports');
+      await srv.close();
+      return body.items.map((i: { name: string }) => i.name) as string[];
+    };
+    /** The [TC] search answers `status` when it is not 200; the sprint before this one ended `ago` days ago. */
+    const board = (ago: number, status = 200): typeof fetch => async (input) =>
+      String(input).includes('/board/1/sprint')
+        ? Response.json({ isLast: true, values: [sprintOf(1, 'Sprint 23', day(-14 - ago + 1)), sprintOf(2, 'Sprint 24', day(-ago + 1))] })
+        : status === 200 ? Response.json({ issues: [{ key: 'AVM-1', fields: { summary: '[TC] one', created: day(-ago - 3).toISOString() } }] }) : new Response('{}', { status });
+    const name = (ago: number) => `qa-report-sprint-${toYmd(day(-13 - ago))}.html`;
+    expect(await started(1, board(1))).toContain(name(1));
+    expect(await started(1, board(1, 500))).not.toContain(name(1));
+    expect(await started(6, board(6, 500))).toContain(name(6));
+  });
+
+  it('a copy that must wait is not written, and is written later', () => {
+    const folder = path.join(mkdtempSync(path.join(tmpdir(), 'qa-rep-')), 'reports');
+    const today = new Date(2026, 10, 25);
+    const sprint = { span: 'sprint', name: 'Sprint 24', from: '2026-11-11', to: '2026-11-24' } as const;
+    expect(saveFinishedReports(folder, () => null, () => 'x', today, sprint)).toEqual([]);
+    expect(saveFinishedReports(folder, (p) => buildWorkReport(november(), p), () => 'x', today, sprint)).toContain('qa-report-sprint-2026-11-11.html');
+    expect(listSavedReports(folder).map((r) => r.name)).toContain('qa-report-sprint-2026-11-11.html');
   });
 });

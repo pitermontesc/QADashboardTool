@@ -5,11 +5,12 @@ import express, { type ErrorRequestHandler, type Express, type RequestHandler } 
 import { ZodError, z } from 'zod';
 import { HttpError } from './errors.js';
 import { translateError } from './i18n.js';
+import { addDays, toYmd } from '../shared/dates.js';
 import { LANGUAGES } from '../shared/types.js';
 import type { Automation, AutomationDetails, AutomationKind, JiraStep, Lang, QueueItem, ReleaseInfo, Scenario, TeamMember, TeamState, TeamView, UpdateState } from '../shared/types.js';
 import { scenarioText, translationFits } from '../shared/scenarios.js';
 import { SKILL_KINDS, checkSkill, launchBlocker, probeSetup, profileFacts, readyFacts, setupState, skillOf, type SetupFacts, type SetupProbe, type SkillRename } from './setup.js';
-import { assignIssue, createIssue, fetchAssignee, fetchJiraMyself, fetchJiraTickets, isLinkedTo, linkIssues, postJiraComment, searchJiraUsers, setDescription, transitionIssue } from './jira.js';
+import { assignIssue, createIssue, fetchAssignee, fetchJiraMyself, fetchJiraTickets, fetchSprints, fetchTcsCreated, isLinkedTo, linkIssues, postJiraComment, searchJiraUsers, setDescription, transitionIssue } from './jira.js';
 import { PROFILE_FILE, profileInputSchema, readQaProfile, writeQaProfile } from './profile.js';
 import { appVersion, compareVersions, fetchLatestRelease, type LatestRelease } from './updates.js';
 import { buildTeamFile, displayPath, prepareTeamFolder, readTeamFolder, removeTeamFile, syncedFolders, teamFileName, writeTeamFile } from './team.js';
@@ -29,8 +30,8 @@ import {
   automationResultSchema, backupSchema, type AutomationResult, jiraConfigSchema, reportBugsEditSchema, reportTranslationSchema, runInputSchema, settingsSchema,
   scenarioImportSchema, scenarioInputSchema, scenarioModulesSchema, scenarioReviewSchema, scenarioTextSchema,
 } from './schemas.js';
-import { REPORT_SPANS, buildWorkReport, isEmptyReport, periodFileName, periodName, reportPeriod, workReportHtml, workReportText, type ReportPeriod, type WorkReport } from '../shared/workReport.js';
-import { listSavedReports, saveFinishedReports } from './workReports.js';
+import { REPORT_SPANS, buildWorkReport, isEmptyReport, periodFileName, periodName, reportPeriod, sprintPeriod, workReportHtml, workReportText, type ReportPeriod, type WorkReport } from '../shared/workReport.js';
+import { listSavedReports, saveFinishedReports, unsavedPeriods } from './workReports.js';
 import type { AppLog } from './log.js';
 import type { Store } from './store.js';
 
@@ -98,7 +99,9 @@ const TEAM_HEARTBEAT_MS = 60 * 60_000;
 /** How often GitHub is asked for a newer version. */
 const UPDATE_CHECK_MS = 6 * 60 * 60_000;
 
-/** How often the app checks whether a week or a month ended, to keep its work report. */
+/** How many days a finished period waits for a failing Jira before its report is kept without the created test cases. */
+const JIRA_WAIT_DAYS = 3;
+/** How often the app checks whether a sprint, a week or a month ended, to keep its work report. */
 const REPORT_SAVE_MS = 6 * 60 * 60_000;
 
 /** How often runs left by an earlier session are checked. */
@@ -667,13 +670,13 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     res.json({ dir: shown(store.backupsDir), items: store.listBackups() });
   });
 
-  /** Work reports: what this QA tested in a week or a month, built from the runs and their QA reports. */
+  /** Work reports: what this QA tested in a sprint, a week or a month, built from the runs, their QA reports and the [TC] items in Jira. */
   const reportsDir = path.join(path.dirname(store.file), 'reports');
-  const workReportFor = (period: ReportPeriod): WorkReport => {
+  const workReportFor = (period: ReportPeriod, tcsCreatedAt: readonly number[] | null): WorkReport => {
     const { runs, automations, settings } = store.getState();
     return buildWorkReport(
       {
-        runs, automations, types: settings.types,
+        runs, automations, types: settings.types, tcsCreatedAt,
         ticketTitles: new Map(store.getJiraState().tickets.map((t) => [t.key, t.summary])),
         who: readQaProfile(profileFile).tester?.name || store.getTeamConfig().name,
         appVersion: version,
@@ -683,18 +686,42 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   };
   const reportHtml = (report: WorkReport, l: Lang): string => workReportHtml(report, l, store.getState().settings.ticketBase);
 
-  /** Keeps last week's and last month's reports in the reports folder, once each, if anything was tested. */
-  const saveReports = (): void => {
+  /**
+   * The test cases created between two days, from Jira. Without them the report still has everything
+   * else: `at` is null, and `error` says why if Jira is connected.
+   */
+  const tcsCreatedBetween = async (from: string, to: string): Promise<{ at: number[] | null; error: string | null }> => {
+    const creds = store.getJiraCredentials();
+    if (!creds.site || !creds.email || !creds.token) return { at: null, error: null };
     try {
-      const saved = saveFinishedReports(reportsDir, workReportFor, (report) => reportHtml(report, lang()));
+      return { at: await fetchTcsCreated(creds, from, to, options.fetchImpl), error: null };
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log.warn('reports.tcs-failed', { error });
+      return { at: null, error };
+    }
+  };
+
+  /** Keeps the last week's, month's and sprint's reports in the reports folder, once each, if anything was done. */
+  const saveReports = async (): Promise<void> => {
+    try {
+      const today = new Date();
+      // No board, or Jira does not answer: the week and the month are kept all the same.
+      const sprint = await fetchSprints(store.getJiraCredentials(), options.fetchImpl).then((all) => sprintPeriod(all, today, 1), () => null);
+      const pending = unsavedPeriods(reportsDir, today, sprint);
+      if (pending.length === 0) return;
+      const tcs = await tcsCreatedBetween(pending.map((p) => p.from).sort()[0]!, pending.map((p) => p.to).sort().at(-1)!);
+      // A saved report is never rewritten: while Jira fails, it waits some days for its created test cases.
+      const waitFrom = toYmd(addDays(today, -JIRA_WAIT_DAYS));
+      const saved = saveFinishedReports(reportsDir, (period) => (tcs.error !== null && period.to >= waitFrom ? null : workReportFor(period, tcs.at)), (report) => reportHtml(report, lang()), today, sprint);
       if (saved.length > 0) log.info('reports.saved', { files: saved.join(', ') });
     } catch (err) {
       log.error('reports.save-failed', err);
     }
   };
   if (!options.demo) {
-    setTimeout(saveReports, options.firstReportSaveMs ?? 20_000).unref();
-    setInterval(saveReports, REPORT_SAVE_MS).unref();
+    setTimeout(() => void saveReports(), options.firstReportSaveMs ?? 20_000).unref();
+    setInterval(() => void saveReports(), REPORT_SAVE_MS).unref();
   }
 
   const reportQuery = z.object({
@@ -703,17 +730,23 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     lang: z.enum(LANGUAGES).optional(),
   });
 
-  /** The report of a week or a month (`back` periods ago), as an HTML file and as a short text for a channel. */
-  api.get('/work-report', (req, res) => {
+  /** The report of a sprint, a week or a month (`back` periods ago), as an HTML file and as a short text for a channel. */
+  api.get('/work-report', async (req, res) => {
     const query = reportQuery.parse(req.query);
     const l = query.lang ?? lang();
-    const report = workReportFor(reportPeriod(query.span, new Date(), query.back));
+    const today = new Date();
+    const period =
+      query.span === 'sprint' ? sprintPeriod(await fetchSprints(store.getJiraCredentials(), options.fetchImpl), today, query.back) : reportPeriod(query.span, today, query.back);
+    if (!period) throw new HttpError(404, 'The Jira board has no such sprint');
+    const tcs = await tcsCreatedBetween(period.from, period.to);
+    const report = workReportFor(period, tcs.at);
     res.json({
       name: `${periodFileName(report.period)}.html`,
       period: report.period,
       label: periodName(report.period, l),
       empty: isEmptyReport(report),
-      counts: { tickets: report.tickets.length, smokes: report.smokes.length, regressions: report.regressions.length, bugs: report.summary.bugs, runs: report.summary.executions },
+      counts: { tcsCreated: report.tcsCreated, tcsExecuted: report.summary.cases, tickets: report.tickets.length, smokes: report.smokes.length, regressions: report.regressions.length, bugs: report.summary.bugs, runs: report.summary.executions },
+      jiraError: tcs.error === null ? null : translateError(tcs.error, l),
       html: reportHtml(report, l),
       text: workReportText(report, l),
     });

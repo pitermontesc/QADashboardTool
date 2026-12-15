@@ -1,24 +1,54 @@
 /**
- * Work report: what a QA did in a week or a month (tickets validated, smokes, regressions, bugs
- * and the numbers of every run), as a self-contained HTML file to keep and as a short text to
+ * Work report: what a QA did in a sprint, a week or a month (test cases created and executed, tickets
+ * validated, smokes, regressions, bugs and the numbers of every run), as a self-contained HTML file to keep and as a short text to
  * post in a team channel. Rehearsals (runs in test mode, regressions in test mode) stay out.
  */
 import { addDays, dateTime, formatDmy, parseYmd, startOfDay, toYmd } from './dates.js';
 import { bugKeysByRun, summarize, type Summary } from './stats.js';
 import type { Automation, Lang, Result, TestRun, TestType, Verdict } from './types.js';
 
-export const REPORT_SPANS = ['week', 'month'] as const;
+export const REPORT_SPANS = ['sprint', 'week', 'month'] as const;
 export type ReportSpan = (typeof REPORT_SPANS)[number];
+/** The spans the calendar defines; a sprint's dates come from the Jira board. */
+export type CalendarSpan = Exclude<ReportSpan, 'sprint'>;
 
-/** A calendar week (Monday to Sunday) or month; `from` and `to` are local days, both included. */
+/** A sprint, a calendar week (Monday to Sunday) or a month; `from` and `to` are local days, both included. */
 export interface ReportPeriod {
   span: ReportSpan;
   from: string;
   to: string;
+  /** The sprint's name in Jira; only in a sprint. */
+  name?: string;
+}
+
+/** A started sprint of the Jira board, with its times (ms). */
+export interface Sprint {
+  name: string;
+  start: number;
+  end: number;
+}
+
+const HALF_DAY_MS = 12 * 3_600_000;
+
+/**
+ * The sprint running on `today`, or the one `back` sprints before it; null if there is none. Runs
+ * only have a day, so a sprint is whole days: one that ends in the morning (Jira sets midnight, or
+ * the time of the handover) ended the day before, and no day belongs to two sprints.
+ */
+export function sprintPeriod(sprints: readonly Sprint[], today: Date, back = 0): ReportPeriod | null {
+  const started = sprints.filter((s) => toYmd(new Date(s.start)) <= toYmd(today)).sort((a, b) => b.start - a.start);
+  const sprint = started[back];
+  if (!sprint) return null;
+  const from = toYmd(new Date(sprint.start));
+  const lastDay = toYmd(new Date(sprint.end - HALF_DAY_MS));
+  const next = sprints.filter((s) => s.start > sprint.start).sort((a, b) => a.start - b.start)[0];
+  const beforeNext = next ? toYmd(addDays(new Date(next.start), -1)) : lastDay;
+  const to = beforeNext < lastDay ? beforeNext : lastDay;
+  return { span: 'sprint', from, to: to < from ? from : to, name: sprint.name };
 }
 
 /** The week or month that contains `today`, or the one `back` periods before it. */
-export function reportPeriod(span: ReportSpan, today: Date, back = 0): ReportPeriod {
+export function reportPeriod(span: CalendarSpan, today: Date, back = 0): ReportPeriod {
   const day = startOfDay(today);
   if (span === 'week') {
     const monday = addDays(day, -((day.getDay() + 6) % 7) - 7 * back);
@@ -33,8 +63,12 @@ const MONTHS = {
   en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
 };
 
-/** "noviembre de 2026" / "November 2026"; "semana del 30/11/2026 al 06/12/2026" / "week of 11/30/2026 to 12/06/2026". */
+/** "sprint 2026 Q4-6 (12/9-12/22)", as Jira names it; "noviembre de 2026" / "November 2026"; "semana del 30/11/2026 al 06/12/2026" / "week of 11/30/2026 to 12/06/2026". */
 export function periodName(period: ReportPeriod, lang: Lang): string {
+  if (period.span === 'sprint') {
+    const name = period.name ?? '';
+    return /^sprint\b/i.test(name) ? name : `sprint ${name}`.trim();
+  }
   if (period.span === 'month') {
     const d = parseYmd(period.from);
     return lang === 'en' ? `${MONTHS.en[d.getMonth()]} ${d.getFullYear()}` : `${MONTHS.es[d.getMonth()]} de ${d.getFullYear()}`;
@@ -43,9 +77,9 @@ export function periodName(period: ReportPeriod, lang: Lang): string {
   return lang === 'en' ? `week of ${from} to ${to}` : `semana del ${from} al ${to}`;
 }
 
-/** File name without extension: qa-report-2026-11 for a month, qa-report-week-2026-11-30 for a week. */
+/** File name without extension: qa-report-2026-11 for a month, qa-report-week-2026-11-30 and qa-report-sprint-2026-12-09 by first day. */
 export const periodFileName = (period: ReportPeriod): string =>
-  period.span === 'month' ? `qa-report-${period.from.slice(0, 7)}` : `qa-report-week-${period.from}`;
+  period.span === 'month' ? `qa-report-${period.from.slice(0, 7)}` : `qa-report-${period.span}-${period.from}`;
 
 export interface ReportTicket {
   key: string;
@@ -92,6 +126,8 @@ export interface WorkReport {
   generatedAt: number;
   appVersion: string;
   summary: Summary;
+  /** Test cases created in the period (their [TC] items in Jira); null when Jira could not say. */
+  tcsCreated: number | null;
   tickets: ReportTicket[];
   smokes: ReportSuiteRun[];
   regressions: ReportSuiteRun[];
@@ -106,6 +142,8 @@ export interface WorkReportInput {
   types: readonly TestType[];
   /** Jira summaries of the loaded tickets, by key (the title kept in the run is used otherwise). */
   ticketTitles?: ReadonlyMap<string, string>;
+  /** When each of the QA's [TC] items was created (ms); missing or null when Jira could not say. */
+  tcsCreatedAt?: readonly number[] | null;
   who: string;
   appVersion: string;
 }
@@ -176,6 +214,7 @@ export function buildWorkReport(input: WorkReportInput, period: ReportPeriod, no
     generatedAt: now,
     appVersion: input.appVersion,
     summary,
+    tcsCreated: input.tcsCreatedAt?.filter((at) => inPeriod(toYmd(new Date(at)))).length ?? null,
     tickets: [...tickets.values()].sort((x, y) => (x.date === y.date ? x.key.localeCompare(y.key) : x.date < y.date ? 1 : -1)),
     smokes: automations.filter(({ a }) => a.kind === 'smoke').map(suiteRun).reverse(),
     regressions: automations.filter(({ a }) => a.kind === 'regression').map(suiteRun).reverse(),
@@ -184,9 +223,9 @@ export function buildWorkReport(input: WorkReportInput, period: ReportPeriod, no
   };
 }
 
-/** Nothing to report: no runs and no launched runs in the period. */
+/** Nothing to report: no runs, no launched runs and no test cases created in the period. */
 export const isEmptyReport = (r: WorkReport): boolean =>
-  r.summary.executions === 0 && r.tickets.length === 0 && r.smokes.length === 0 && r.regressions.length === 0;
+  r.summary.executions === 0 && r.tickets.length === 0 && r.smokes.length === 0 && r.regressions.length === 0 && !r.tcsCreated;
 
 const VERDICT_ICON: Record<Verdict, string> = {
   GO: '✅', 'GO W/C': '⚠️', 'NO-GO': '❌', PASSED: '✅', 'PASSED W/F': '⚠️', FAILED: '❌', BLOCKED: '⛔',
@@ -208,7 +247,7 @@ const hours = (minutes: number, lang: Lang): string => {
 const TEXT = {
   es: {
     title: 'Informe de trabajo QA', of: (who: string) => `de ${who}`, generated: 'Generado', with: 'con QA Dashboard',
-    summary: 'Resumen', executions: 'Ejecuciones', cases: 'Casos', passRate: 'Pass rate', bugs: 'Bugs', time: 'Tiempo',
+    summary: 'Resumen', executions: 'Ejecuciones', tcsCreated: 'TCs creados', cases: 'TCs ejecutados', passRate: 'Pass rate', bugs: 'Bugs', time: 'Tiempo',
     tickets: 'Tickets validados', ticket: 'Ticket', summaryCol: 'Resumen', verdict: 'Veredicto', history: 'Historial', site: 'Sitio', date: 'Fecha',
     full: 'cobertura completa', retests: (n: number) => `${n} ejecuciones`,
     smokes: 'Smokes', regressions: 'Regresiones', target: 'Test run', build: 'Build', cases3: 'Pass / Fail / Blocked',
@@ -216,20 +255,22 @@ const TEXT = {
     other: 'Otras ejecuciones registradas', type: 'Tipo', runs: 'Ejecuciones', results: 'Resultados',
     result: { passed: 'Passed', failed: 'Failed', blocked: 'Blocked', progress: 'En curso' } as Record<Result, string>,
     empty: 'No hay ejecuciones en este período.',
-    basis: { cases: 'sobre los casos', runs: 'sobre las ejecuciones', none: '' },
+    basis: { cases: 'sobre los TCs', runs: 'sobre las ejecuciones', none: '' },
     note: 'Las ejecuciones en modo prueba no se cuentan. Un bug con la misma clave de Jira en varios reportes cuenta una vez.',
+    tcsNote: 'TCs creados: los items [TC] de Jira creados en el período, uno por caso de testomat.io. Los que pasan de un sprint a otro cuentan solo en el que se crearon.',
     line: {
       tickets: (n: number, detail: string) => `${n} ${n === 1 ? 'ticket validado' : 'tickets validados'}${detail ? ` (${detail})` : ''}`,
       smokes: (n: number, detail: string) => `${n} ${n === 1 ? 'smoke' : 'smokes'} (${detail})`,
       regressions: (n: number, detail: string) => `${n} ${n === 1 ? 'regresión' : 'regresiones'} (${detail})`,
       bugs: (n: number) => `${n} ${n === 1 ? 'bug reportado' : 'bugs reportados'}`,
-      cases: (n: number, rate: number | null) => `${n} casos${rate === null ? '' : `, ${rate}% passed`}`,
+      tcsCreated: (n: number) => `${n} ${n === 1 ? 'TC creado' : 'TCs creados'}`,
+      cases: (n: number, rate: number | null) => `${n} ${n === 1 ? 'TC ejecutado' : 'TCs ejecutados'}${rate === null ? '' : `, ${rate}% passed`}`,
       runs: (n: number, time: string) => `${n} ${n === 1 ? 'ejecución' : 'ejecuciones'} en total · ${time} de testing`,
     },
   },
   en: {
     title: 'QA work report', of: (who: string) => `by ${who}`, generated: 'Generated', with: 'with QA Dashboard',
-    summary: 'Summary', executions: 'Runs', cases: 'Cases', passRate: 'Pass rate', bugs: 'Bugs', time: 'Time',
+    summary: 'Summary', executions: 'Runs', tcsCreated: 'TCs created', cases: 'TCs executed', passRate: 'Pass rate', bugs: 'Bugs', time: 'Time',
     tickets: 'Validated tickets', ticket: 'Ticket', summaryCol: 'Summary', verdict: 'Verdict', history: 'History', site: 'Site', date: 'Date',
     full: 'full coverage', retests: (n: number) => `${n} runs`,
     smokes: 'Smoke tests', regressions: 'Regressions', target: 'Test run', build: 'Build', cases3: 'Pass / Fail / Blocked',
@@ -237,14 +278,16 @@ const TEXT = {
     other: 'Other logged runs', type: 'Type', runs: 'Runs', results: 'Results',
     result: { passed: 'Passed', failed: 'Failed', blocked: 'Blocked', progress: 'In progress' } as Record<Result, string>,
     empty: 'No runs in this period.',
-    basis: { cases: 'of the cases', runs: 'of the runs', none: '' },
+    basis: { cases: 'of the TCs', runs: 'of the runs', none: '' },
     note: 'Runs in test mode are not counted. A bug with the same Jira key in several reports counts once.',
+    tcsNote: 'TCs created: the Jira [TC] items created in the period, one per testomat.io case. Those carried over to another sprint count only in the one they were created in.',
     line: {
       tickets: (n: number, detail: string) => `${n} ${n === 1 ? 'ticket' : 'tickets'} validated${detail ? ` (${detail})` : ''}`,
       smokes: (n: number, detail: string) => `${n} smoke ${n === 1 ? 'test' : 'tests'} (${detail})`,
       regressions: (n: number, detail: string) => `${n} ${n === 1 ? 'regression' : 'regressions'} (${detail})`,
       bugs: (n: number) => `${n} ${n === 1 ? 'bug' : 'bugs'} reported`,
-      cases: (n: number, rate: number | null) => `${n} test cases${rate === null ? '' : `, ${rate}% passed`}`,
+      tcsCreated: (n: number) => `${n} ${n === 1 ? 'TC' : 'TCs'} created`,
+      cases: (n: number, rate: number | null) => `${n} ${n === 1 ? 'TC' : 'TCs'} executed${rate === null ? '' : `, ${rate}% passed`}`,
       runs: (n: number, time: string) => `${n} ${n === 1 ? 'run' : 'runs'} in total · ${time} of testing`,
     },
   },
@@ -256,11 +299,12 @@ const capitalize = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 function headlines(r: WorkReport, lang: Lang): string[] {
   const t = TEXT[lang].line;
   const lines: string[] = [];
+  if (r.tcsCreated !== null) lines.push(t.tcsCreated(r.tcsCreated));
+  if (r.summary.cases > 0) lines.push(t.cases(r.summary.cases, r.summary.passRate));
   if (r.tickets.length > 0) lines.push(t.tickets(r.tickets.length, verdictCounts(r.tickets.map((x) => x.verdicts.at(-1)!))));
   if (r.smokes.length > 0) lines.push(t.smokes(r.smokes.length, verdictCounts(r.smokes.map((x) => x.verdict))));
   if (r.regressions.length > 0) lines.push(t.regressions(r.regressions.length, verdictCounts(r.regressions.map((x) => x.verdict))));
   if (r.summary.bugs > 0) lines.push(t.bugs(r.summary.bugs));
-  if (r.summary.cases > 0) lines.push(t.cases(r.summary.cases, r.summary.passRate));
   if (r.summary.executions > 0) lines.push(t.runs(r.summary.executions, hours(r.summary.minutes, lang)));
   return lines;
 }
@@ -311,6 +355,7 @@ export function workReportHtml(r: WorkReport, lang: Lang, ticketBase = ''): stri
   const s = r.summary;
   const tiles = [
     [t.executions, String(s.executions)],
+    ...(r.tcsCreated === null ? [] : [[t.tcsCreated, String(r.tcsCreated)]]),
     [t.cases, String(s.cases)],
     [t.passRate, s.passRate === null ? '–' : `${s.passRate}%`, s.passRate === null ? '' : `${s.passNumerator}/${s.passDenominator} ${t.basis[s.passRateBasis]}`],
     [t.bugs, String(s.bugs)],
@@ -429,7 +474,7 @@ export function workReportHtml(r: WorkReport, lang: Lang, ticketBase = ''): stri
   <div class="meta">${r.who ? `${esc(capitalize(t.of(r.who)))} · ` : ''}${esc(formatDmy(r.period.from, lang))} – ${esc(formatDmy(r.period.to, lang))}</div>
 </header>
 ${parts.join('\n')}
-<footer>${esc(t.note)}<br>${esc(t.generated)} ${esc(dateTime(r.generatedAt, lang))} ${esc(t.with)} ${esc(r.appVersion)}</footer>
+<footer>${esc(t.note)}<br>${r.tcsCreated === null ? '' : `${esc(t.tcsNote)}<br>`}${esc(t.generated)} ${esc(dateTime(r.generatedAt, lang))} ${esc(t.with)} ${esc(r.appVersion)}</footer>
 </main>
 </body>
 </html>
@@ -441,10 +486,13 @@ export interface WorkReportFile {
   /** File name to save it as (qa-report-2026-11.html). */
   name: string;
   period: ReportPeriod;
-  /** "noviembre de 2026", "week of 11/30/2026 to 12/06/2026"… */
+  /** "sprint 2026 Q4-6 (12/9-12/22)", "noviembre de 2026", "week of 11/30/2026 to 12/06/2026"… */
   label: string;
   empty: boolean;
-  counts: { tickets: number; smokes: number; regressions: number; bugs: number; runs: number };
+  /** `tcsCreated` is null when Jira is not connected or could not say; `tcsExecuted` are the cases of the runs. */
+  counts: { tcsCreated: number | null; tcsExecuted: number; tickets: number; smokes: number; regressions: number; bugs: number; runs: number };
+  /** Why the created test cases are missing although Jira is connected; null otherwise. */
+  jiraError: string | null;
   html: string;
   text: string;
 }

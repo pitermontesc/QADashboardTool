@@ -1,6 +1,8 @@
 import { DEFAULT_JQL } from '../shared/defaults.js';
+import { addDays, parseYmd, toYmd } from '../shared/dates.js';
 import { parseJiraBoardUrl, type JiraBoardRef } from '../shared/jiraBoard.js';
 import type { JiraTicket, QaPerson } from '../shared/types.js';
+import type { Sprint } from '../shared/workReport.js';
 import { HttpError } from './errors.js';
 import type { JiraCredentials } from './store.js';
 import { markdownToJira } from './jiraMarkup.js';
@@ -82,6 +84,60 @@ export async function fetchJiraTickets(
     if (page.length === 0 || issues.length >= MAX_TICKETS || issues.length >= (body.total ?? 0)) break;
   }
   return issues.map(toTicket);
+}
+
+const basicAuth = (creds: JiraCredentials): string => `Basic ${Buffer.from(`${creds.email}:${creds.token}`).toString('base64')}`;
+/** Stops a paged read that never ends; far above a board's sprints or a QA's test cases. */
+const MAX_PAGES = 50;
+
+/** The started sprints of the connected board (running and closed), with their dates. */
+export async function fetchSprints(creds: JiraCredentials, fetchImpl: typeof fetch = fetch): Promise<Sprint[]> {
+  const board = creds.board ? parseJiraBoardUrl(creds.board) : null;
+  if (!board || !creds.email || !creds.token) throw new HttpError(409, 'Connect Jira with a board link in Types & settings to report by sprint');
+  interface SprintPage {
+    values?: Array<{ name?: string; startDate?: string; endDate?: string; completeDate?: string; originBoardId?: number }>;
+    isLast?: boolean;
+    errorMessages?: string[];
+  }
+  const sprints: Sprint[] = [];
+  let startAt = 0;
+  for (let i = 0; i < MAX_PAGES; i++) {
+    const params = new URLSearchParams({ state: 'active,closed', startAt: String(startAt), maxResults: '50' });
+    const page = await request<SprintPage>(fetchImpl, `${board.site}/rest/agile/1.0/board/${board.boardId}/sprint?${params.toString()}`, basicAuth(creds));
+    const values = page.values ?? [];
+    for (const s of values) {
+      // A board also lists the sprints of other boards that share its tickets: they are not its own.
+      if (s.originBoardId !== undefined && s.originBoardId !== board.boardId) continue;
+      const start = toTime(s.startDate);
+      const end = toTime(s.endDate) ?? toTime(s.completeDate);
+      if (start !== null && end !== null) sprints.push({ name: s.name ?? '', start, end });
+    }
+    startAt += values.length;
+    if (page.isLast !== false || values.length === 0) break;
+  }
+  return sprints;
+}
+
+/**
+ * When each [TC] item the connected user created was created (ms), for local days `from` to `to`.
+ * Jira reads JQL days in the user's Jira time zone, so a day more is asked on each side; the caller
+ * keeps the ones of its period.
+ */
+export async function fetchTcsCreated(creds: JiraCredentials, from: string, to: string, fetchImpl: typeof fetch = fetch): Promise<number[]> {
+  const jql = `issuetype = Tests AND reporter = currentUser() AND created >= "${toYmd(addDays(parseYmd(from), -1))}" AND created < "${toYmd(addDays(parseYmd(to), 2))}" ORDER BY created ASC`;
+  const created: number[] = [];
+  let nextPageToken = '';
+  for (let i = 0; i < MAX_PAGES; i++) {
+    const params = new URLSearchParams({ jql, fields: 'summary,created', maxResults: '100', ...(nextPageToken && { nextPageToken }) });
+    const page = await request<JiraSearchResponse & { nextPageToken?: string }>(fetchImpl, `${creds.site.replace(/\/+$/, '')}/rest/api/3/search/jql?${params.toString()}`, basicAuth(creds));
+    for (const issue of page.issues ?? []) {
+      const at = toTime(issue.fields?.created);
+      if (at !== null && /^\s*\[TC\]/i.test(issue.fields?.summary ?? '')) created.push(at);
+    }
+    nextPageToken = page.nextPageToken ?? '';
+    if (!nextPageToken) break;
+  }
+  return created;
 }
 
 async function request<T extends { errorMessages?: string[] } = JiraSearchResponse>(

@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { defaultSettings } from '../shared/defaults.js';
-import { toYmd } from '../shared/dates.js';
+import { addDays, toYmd } from '../shared/dates.js';
 import type {
   Automation, AutomationDetails, AutomationKind, JiraTicket, Lang, ReportModule, ReportTranslation, StepStatus, TestRun, Verdict,
 } from '../shared/types.js';
@@ -363,7 +363,7 @@ export function seedDemoData(dataDir: string, lang: Lang = 'es', now = Date.now(
     version: 1,
     settings,
     runs: [...runs, ...seeded.map((s) => s.run)].sort((a, b) => a.createdAt - b.createdAt),
-    jira: { site: DEMO_SITE, email: 'qa@example.com', board: '', jql: 'status in ("On Develop", "On Staging", "Test")', token: 'demo' },
+    jira: { site: DEMO_SITE, email: 'qa@example.com', board: `${DEMO_SITE}/jira/software/c/projects/AVM/boards/1`, jql: 'status in ("On Develop", "On Staging", "Test")', token: 'demo' },
     jiraCache: { tickets: demoTickets(now), fetchedAt: now, ok: true, error: null },
     automations: seeded.map((s) => s.automation),
   };
@@ -440,6 +440,22 @@ function demoJiraComment(key: string): AutomationDetails['jiraComment'] {
 /** Issues the simulated Jira created, numbered from here. */
 let demoIssueNumber = 7300;
 
+/** Three two-week sprints: the running one started a week ago. */
+const demoSprints = (now: Date) =>
+  [2, 1, 0].map((back) => {
+    const start = addDays(now, -7 - 14 * back);
+    const end = addDays(start, 14);
+    return { name: `Sprint ${24 - back}`, state: back === 0 ? 'active' : 'closed', startDate: start.toISOString(), endDate: end.toISOString(), originBoardId: 1 };
+  });
+
+/** [TC] items created over the last weeks, some every working day. */
+const demoTcItems = (now: Date) =>
+  Array.from({ length: 35 }, (_, back) => addDays(now, -back))
+    .filter((day) => day.getDay() !== 0 && day.getDay() !== 6)
+    .flatMap((day, i) => Array.from({ length: 2 + (i % 3) }, (_, n) => ({
+      key: `AVM-${7200 - i * 5 - n}`, fields: { summary: `[TC] AVM-${7060 - i} Case ${n + 1}`, created: day.toISOString() },
+    })));
+
 /** Simulated Jira: returns the demo tickets and people, and accepts comments without posting them anywhere. */
 export const demoFetch: typeof fetch = async (input, init) => {
   const url = new URL(String(input));
@@ -466,6 +482,8 @@ export const demoFetch: typeof fetch = async (input, init) => {
     const ticket = demoTickets(Date.now()).find((t) => t.key === key);
     return Response.json({ key, fields: { status: { name: ticket?.status ?? 'In Progress' }, assignee: { accountId: '712020:0d3m0-dev-c4rl0s', displayName: 'Carlos Vega' } } });
   }
+  if (/^\/rest\/agile\/1\.0\/board\/\d+\/sprint$/.test(url.pathname)) return Response.json({ isLast: true, values: demoSprints(new Date()) });
+  if (url.searchParams.get('jql')?.includes('issuetype = Tests')) return Response.json({ issues: demoTcItems(new Date()) });
   const issues = demoTickets(Date.now()).map((t) => ({
     key: t.key,
     fields: {
