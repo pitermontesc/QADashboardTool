@@ -77,7 +77,7 @@ describe('Run queue in the app', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Smoke en QA/ }));
     expect(await screen.findByText(/Smoke QA en la cola de su sitio \(posición 1\)/)).toBeTruthy();
     expect(await screen.findByText('QA · En cola · #1')).toBeTruthy();
-    expect(screen.getByTitle('Ver el progreso').textContent).toContain('1 en cola');
+    expect(screen.getByTitle(/ · Ver el progreso$/).textContent).toContain('1 en cola');
 
     fireEvent.click(screen.getByRole('button', { name: 'Quitar Smoke QA de la cola' }));
     await waitFor(() => expect(screen.queryByText('QA · En cola · #1')).toBeNull());

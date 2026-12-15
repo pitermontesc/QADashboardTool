@@ -89,14 +89,14 @@ describe('App state and feedback', () => {
   it('the header says a run is in progress in the chosen language', async () => {
     await srv.call('POST', '/api/smoke', { site: 'stg' });
     render(<App />);
-    const indicator = await screen.findByTitle('Ver el progreso');
+    const indicator = await screen.findByTitle(/ · Ver el progreso$/);
     expect(indicator.textContent).toMatch(/^En curso · Smoke STG · \d+ min$/);
   });
 
   it('when stopping a run fails, the Stop button can be used again', async () => {
     const { body: a } = await srv.call('POST', '/api/smoke', { site: 'stg' });
     render(<App />);
-    fireEvent.click(await screen.findByTitle('Ver el progreso'));
+    fireEvent.click(await screen.findByTitle(/ · Ver el progreso$/));
     const dialog = await screen.findByRole('dialog');
     stopFails = true;
     try {
@@ -114,7 +114,7 @@ describe('App state and feedback', () => {
   it('when a run reports just before Stop reaches the server, the report shows its result', async () => {
     const { body: a } = await srv.call('POST', '/api/smoke', { site: 'stg' });
     render(<App />);
-    fireEvent.click(await screen.findByTitle('Ver el progreso'));
+    fireEvent.click(await screen.findByTitle(/ · Ver el progreso$/));
     const dialog = await screen.findByRole('dialog');
     // Claude reports just before the click reaches the server: stopping is refused (409).
     await srv.call('POST', `/api/automation/${a.id}/result`, { verdict: 'GO', summary: 'All good' });

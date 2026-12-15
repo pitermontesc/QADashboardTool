@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.34.1] - 2026-12-15
+
+### Fixed
+- **The indicator of what is running was cut off in the header.** With one run in progress it lost its end at almost any window width, in both languages. The header now measures its content and gives up the least important things first (labels, tab icons, logo), only when they do not fit, and the indicator gets shorter instead of being cut: from "Running · Orchestrator AVM-7057 · 12 min · 3 queued" to "AVM-7057 · 12 min · 3 queued". Its tooltip always says it all. Checked from 1600 to 900 px, the app's smallest width, in both languages.
+
 ## [1.34.0] - 2026-12-15
 
 ### Added

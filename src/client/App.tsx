@@ -15,9 +15,11 @@ import { ValidateAllDialog } from './components/Queue';
 import { formatMinutes } from '../shared/queue';
 import { runProgress, waitingCount } from '../shared/momentum';
 import { useNow } from './useNow';
+import { headerRef } from './fitHeader';
 import { AssistantPanel, type ChatMessage } from './components/AssistantPanel';
 import { ReportDialog } from './components/ReportDialog';
 import { RunForm } from './components/RunForm';
+import { RunningIndicator } from './components/RunningIndicator';
 import { RunsView } from './components/RunsView';
 import { SettingsView } from './components/SettingsView';
 import { TeamView } from './components/TeamView';
@@ -26,7 +28,7 @@ import { reviewStatus } from '../shared/scenarios';
 import { Icon, type IconName } from './components/icons';
 import { RavnLogo } from './components/RavnLogo';
 import { Kbd, MOD } from './components/ui';
-import { KIND_LABEL, elapsedMin, reportIn } from './components/Automations';
+import { KIND_LABEL, reportIn } from './components/Automations';
 
 /** How often the result of a running smoke or regression is polled. */
 const AUTOMATION_POLL_MS = 10_000;
@@ -61,18 +63,12 @@ const TEXT = {
     orchestratorOpened: (key: string) => `Orquestador QA corriendo en segundo plano para ${key}`,
     regressionOpened: (run: string) => (run ? `Regresión corriendo en segundo plano para ${run}` : 'Regresión corriendo en segundo plano'),
     smokeOpened: (site: string) => `Smoke en ${site} corriendo en segundo plano`,
-    running: (n: number) => `${n} ejecuciones en curso`,
-    runningShort: (n: number) => `${n} en curso`,
-    runningOne: (what: string, min: number) => `En curso · ${what} · ${min} min`,
-    inQueue: (n: number) => `${n} en cola`,
-    queueOnly: (n: number) => (n === 1 ? '1 en cola' : `${n} en cola`),
     queuedAt: (what: string, n: number) => `${what} en la cola de su sitio (posición ${n}): empieza cuando el sitio se libere`,
     queuedMany: (started: number, waiting: number) =>
       [started === 1 ? '1 empezó' : started > 1 ? `${started} empezaron` : '', waiting > 0 ? `${waiting} en la cola` : ''].filter(Boolean).join(' · '),
     skipped: (what: string) => `${what} salió de la cola`,
     lanePaused: (site: string) => `Cola de ${site} en pausa`,
     batchDone: 'Cola terminada',
-    seeProgress: 'Ver el progreso',
     updateBadge: (v: string) => `Versión ${v} disponible`, updateBadgeTitle: 'Ver cómo actualizar',
     resultSaved: 'Resultado guardado en el dashboard',
     newRun: 'Nuevo registro',
@@ -103,17 +99,11 @@ const TEXT = {
     orchestratorOpened: (key: string) => `QA orchestrator running in the background for ${key}`,
     regressionOpened: (run: string) => (run ? `Regression running in the background for ${run}` : 'Regression running in the background'),
     smokeOpened: (site: string) => `Smoke on ${site} running in the background`,
-    running: (n: number) => `${n} runs in progress`,
-    runningShort: (n: number) => `${n} running`,
-    runningOne: (what: string, min: number) => `Running · ${what} · ${min} min`,
-    inQueue: (n: number) => `${n} queued`,
-    queueOnly: (n: number) => `${n} queued`,
     queuedAt: (what: string, n: number) => `${what} queued on its site (position ${n}): it starts when the site is free`,
     queuedMany: (started: number, waiting: number) => [started > 0 ? `${started} started` : '', waiting > 0 ? `${waiting} queued` : ''].filter(Boolean).join(' · '),
     skipped: (what: string) => `${what} left the queue`,
     lanePaused: (site: string) => `${site} queue paused`,
     batchDone: 'Queue finished',
-    seeProgress: 'See progress',
     updateBadge: (v: string) => `Version ${v} available`, updateBadgeTitle: 'See how to update',
     resultSaved: 'Result saved to the dashboard',
     newRun: 'New run',
@@ -689,7 +679,7 @@ export function App() {
 
   return (
     <LangProvider value={lang}>
-      <header>
+      <header ref={headerRef}>
         <div className="brand">
           <RavnLogo />
           <span className="brand-sep" aria-hidden="true" />
@@ -713,20 +703,12 @@ export function App() {
         </nav>
         <div className="spacer" />
         {state.update?.available && state.update.latest && (
-          <button className="update-badge" onClick={showUpdates} title={t.updateBadgeTitle}>
-            <Icon name="download" size={14} /> {t.updateBadge(state.update.latest.version)}
+          <button className="update-badge" onClick={showUpdates} title={`${t.updateBadge(state.update.latest.version)} · ${t.updateBadgeTitle}`} aria-label={t.updateBadge(state.update.latest.version)}>
+            <Icon name="download" size={14} /> <span className="update-label">{t.updateBadge(state.update.latest.version)}</span>
           </button>
         )}
         {(active.length > 0 || queued > 0) && (
-          <button className="running-indicator" onClick={() => (active[0] ? setReportId(active[0].id) : setTab('dash'))} title={t.seeProgress}>
-            <i className="run-dot" />
-            {active.length === 1
-              ? t.runningOne(`${KIND_LABEL[lang][active[0]!.kind]} ${active[0]!.target}`.trim(), elapsedMin(active[0]!))
-              : active.length > 1
-                ? (queued > 0 ? t.runningShort(active.length) : t.running(active.length))
-                : t.queueOnly(queued)}
-            {active.length > 0 && queued > 0 && ` · ${t.inQueue(queued)}`}
-          </button>
+          <RunningIndicator active={active} queued={queued} onClick={() => (active[0] ? setReportId(active[0].id) : setTab('dash'))} />
         )}
         <button
           className={`btn small assistant-btn${assistantOpen ? ' on' : ''}`}

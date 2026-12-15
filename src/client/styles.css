@@ -393,7 +393,7 @@ dialog.report-dialog{width:min(820px,94vw);max-height:90vh;overflow:auto}
 
 /* Runs in progress: "Running" in the header, the cards and the report */
 .run-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--prog);box-shadow:0 0 0 3px color-mix(in srgb,var(--prog) 25%,transparent);animation:pulse 1s ease-in-out infinite;flex:none}
-.running-indicator{display:inline-flex;align-items:center;gap:8px;border:1px solid color-mix(in srgb,var(--prog) 35%,transparent);background:var(--prog-bg);color:var(--prog);font:inherit;font-size:12.5px;font-weight:700;padding:6px 12px;border-radius:999px;cursor:pointer;white-space:nowrap;max-width:340px;overflow:hidden;text-overflow:ellipsis}
+.running-indicator{display:inline-flex;align-items:center;gap:8px;border:1px solid color-mix(in srgb,var(--prog) 35%,transparent);background:var(--prog-bg);color:var(--prog);font:inherit;font-size:12.5px;font-weight:700;padding:6px 12px;border-radius:999px;cursor:pointer;white-space:nowrap;overflow:hidden}
 .running-indicator:hover{filter:brightness(.97)}
 .btn.running,.tk-run.running{color:var(--prog);border-color:color-mix(in srgb,var(--prog) 40%,transparent);background:var(--prog-bg);gap:8px}
 .tk.is-running{border-color:color-mix(in srgb,var(--prog) 45%,var(--line));box-shadow:0 0 0 3px color-mix(in srgb,var(--prog) 12%,transparent)}
@@ -460,15 +460,9 @@ dialog.report-dialog{width:min(820px,94vw);max-height:90vh;overflow:auto}
 .assistant-input{display:flex;gap:8px;align-items:flex-end;padding:12px 16px 4px;border-top:1px solid var(--line)}
 .assistant-input textarea{resize:none;min-height:44px;max-height:160px}
 .assistant-hint{margin:0;padding:0 16px 12px}
-/* Header: nothing wraps onto two lines; when narrow, the assistant shows only its icon. */
+/* Header: nothing wraps onto two lines. */
 header h1,nav button{white-space:nowrap}
 .running-indicator{min-width:0;flex-shrink:1}
-@media (max-width:1440px){
-  .assistant-btn .assistant-label{display:none}
-  /* Room for "Running · … · 2 queued": the shortcut stays in the button's tooltip. */
-  header{gap:12px}
-  .new-run-btn .kbd{display:none}
-}
 .qa-sites{margin-top:12px}
 .qa-sites-table{width:100%;border-collapse:collapse;margin-bottom:8px}
 .qa-sites-table th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:0 6px 6px 0}
@@ -481,15 +475,20 @@ header h1,nav button{white-space:nowrap}
 @media (max-width:900px){.qa-sites-grid,.qa-sites-grid.three{grid-template-columns:minmax(0,1fr)}}
 .table-wrap{overflow-x:auto}
 
-/* 5: when narrow, the header drops non-essentials before it overflows. */
-/* Five tabs (v1.30.0): the header gives up the icons, the logo and the button label sooner. */
-@media (max-width:1400px){header .kbd{display:none}nav button .icon{display:none}header{gap:12px}}
-@media (max-width:1320px){.brand-sep,.ravn-logo{display:none}}
-/* In narrower windows, "New run" keeps only its + icon so the header never overflows. */
-@media (max-width:1240px){.new-run-label{display:none}}
-@media (max-width:1120px){nav button{padding:6px 9px}header{gap:8px}}
-/* Narrower still (the web version can go below the app's 900px): drop the title and the DEMO badge before the header overflows. */
-@media (max-width:1040px){.brand h1,.demo-badge{display:none}}
+/* The header gives up what it can spare, in this order, only until its content fits (see fitHeader.ts). */
+header[data-fit~="1"]{gap:12px}
+header[data-fit~="1"] :is(.assistant-label,.kbd){display:none}
+header[data-fit~="2"] .run-lead{display:none}
+header[data-fit~="3"] nav button .icon{display:none}
+header[data-fit~="4"] :is(.brand-sep,.ravn-logo){display:none}
+header[data-fit~="5"] :is(.new-run-label,.update-label){display:none}
+header[data-fit~="6"]{gap:8px}
+header[data-fit~="6"] nav button{padding:6px 9px}
+header[data-fit~="7"] :is(.brand h1,.demo-badge){display:none}
+header[data-fit~="8"] .run-queued{display:none}
+header[data-fit~="9"] .run-min{display:none}
+header[data-fit~="9"] nav button{padding:6px}
+header[data-fit~="10"] .lang-switch{display:none}
 /* Text in a test type's color (see typeInk): darker in light mode and lighter in dark mode, so it reads at ≥ 4.5:1. */
 .type-ink{color:color-mix(in srgb,var(--type) var(--type-ink-pct),var(--type-ink-base))}
 :root{--type-ink-pct:75%;--type-ink-base:#000}

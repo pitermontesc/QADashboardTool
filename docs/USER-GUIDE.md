@@ -299,7 +299,7 @@ To validate every ticket that is ready, click **▷ Validate all (N)** next to *
 2. **Checked by default**: tickets never validated, and those whose last run was **BLOCKED** (nothing was really tested). A ticket already validated on that site shows its last verdict there (**Validated on 20/11/2026: PASSED**) and is unchecked; check it to run it again. A validation counts only on the site where it ran: a ticket that passed on QA and moved to On Staging comes checked on STG. If you are in a [team](#team-view), a ticket a teammate is validating, has queued or validated on that site is unchecked too, and says who (**Luis Torres is validating it · 12 min**).
 3. Click **Queue N tickets**. Nothing starts before this. The first ticket of each free site starts at once; the rest wait their turn.
 
-The **Run queue** card on the dashboard shows each site with what is running there and what is waiting, in order, with the estimated start of each one (**starts ~14:43**) and when the site would be free. Use **↑ ↓** to change the order within a site and **✕** to take a run out of the queue. The header shows how many are queued (**Running · AVM-7057 · 12 min · 3 queued**).
+The **Run queue** card on the dashboard shows each site with what is running there and what is waiting, in order, with the estimated start of each one (**starts ~14:43**) and when the site would be free. Use **↑ ↓** to change the order within a site and **✕** to take a run out of the queue. The header shows how many are queued (**AVM-7057 · 12 min · 3 queued**).
 
 - **Between runs on a site the app waits 30 seconds**, so Chrome and the site settle before the next one.
 - **The queue survives closing the app.** When you open it again, it goes on where it left off.
@@ -384,7 +384,7 @@ If Claude finishes without sending the result (for example, because it failed or
 
 While a run is in progress, the dashboard shows it in several places:
 
-- In the **header**, next to the language selector: **Running · Smoke STG · 6 min**, or **2 runs in progress** if there are several.
+- In the **header**, next to the language selector: **Running · Smoke STG · 6 min**, or **2 running** if there are several, and how many are queued. In a narrower window it gets shorter (**AVM-7057 · 6 min**) instead of being cut off; hover over it to read it all.
 - On the **Smoke or Regression card**: the **Running** label and the site button showing **Running · STG · 6 min**.
 - On the **ticket card** the orchestrator is validating: **Running · validating · 3 min**.
 - In **Automated QA runs**: **Running** and the minutes it has been running in the background.
