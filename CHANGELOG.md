@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.34.2] - 2026-12-15
+
+### Fixed
+- **The pages of Latest runs were easy to miss.** The buttons were only above the list, and with real notes a page is much taller than the window, so at its end there was no way on. **Older →** and **← Newer** are now below the list too, and from there the next page opens at its start.
+
 ## [1.34.1] - 2026-12-15
 
 ### Fixed

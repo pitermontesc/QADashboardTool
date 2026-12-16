@@ -465,7 +465,7 @@ Below the KPIs:
 - **Highlighted suites** (types with ★): result, title, date and environment of the **latest** run, and how many there were in the period.
 - **Activity**: bars per day (7 and 30 days) or per week (90 days and All), colored by result. Hover over a bar to see the details.
 - **By test type**: how many runs of each type and with what result.
-- **Latest runs**: all your runs, newest first, 8 per page. **Older →** and **← Newer** move through them. To search or filter, use the **Runs** tab.
+- **Latest runs**: all your runs, newest first, 8 per page. **Older →** and **← Newer**, above and below the list, move through them. To search or filter, use the **Runs** tab.
 
 ### Team view
 
