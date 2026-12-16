@@ -81,13 +81,13 @@ The first time, you see an empty **Dashboard** with a **Get started in two steps
 
 The guide disappears as soon as you save your first run.
 
-At the top you always have the three views of the app (**Dashboard**, **Runs** and **Types & settings**) and the **New run** button.
+At the top you always have the five views of the app (**Dashboard**, **Runs**, **Types & settings**, **Team** and **Scenarios**) and the **New run** button.
 
 ### Set up this Mac
 
 To run the orchestrator, the smoke or the regression with Claude, this Mac needs a few things. **Types & settings → Set up this Mac** checks them and says how to fix what is missing:
 
-![Set up this Mac: Claude Code installed, sign-in missing with the command to copy, QA skills, Claude in Chrome, QA profile and Jira](img/18-setup.png)
+![Set up this Mac: Claude Code installed, sign-in missing with the command to copy, QA skills, Claude in Chrome, QA profile, Jira and JMeter](img/18-setup.png)
 
 | Check | Needed? | How to fix it |
 | --- | --- | --- |
@@ -205,7 +205,7 @@ With 7 or more tickets, a search box appears to filter them.
 
 When you save, the **Run saved** notice appears and the ticket card adds the run:
 
-![Dashboard after saving: the AVM-7057 card shows "1 run" and the "Run saved" notice at the bottom](img/08-run-saved.png)
+![Dashboard after saving: the AVM-7057 card goes from "1 run" to "2 runs", and the "Run saved" notice shows at the bottom](img/08-run-saved.png)
 
 ### Form fields
 
@@ -321,7 +321,7 @@ For large suites or tests that do not depend on a ticket:
 2. Choose the **Test type** (for example **★ Smoke**), enter a descriptive title and the **Environment**.
 3. Enter the cases and save.
 
-![Free-form run form: post-deploy smoke release 2.14 on Staging with 22 passed cases](img/09-new-run.png)
+![Free-form run form: Post-deploy smoke release 2.14 on STG with 22 passed cases](img/09-new-run.png)
 
 Types marked with ★ are highlighted on the dashboard with their latest run (section 6).
 
@@ -339,7 +339,7 @@ If you need both sites, click both buttons: QA and STG run at the same time. If 
 
 The dashboard's **★ Regression** card has the **▷ Run regression** button. It launches the Claude Code `/avm-qa-skills:avm-regression-runner` skill, which executes a testomat.io test run against staging:
 
-![Smoke and Regression suite cards with the "Smoke on QA", "Smoke on STG" and "Run regression" buttons](img/18-suite-buttons.png)
+![Smoke and Regression suite cards, still without runs, with the "Smoke on QA", "Smoke on STG" and "Run regression" buttons](img/18-suite-buttons.png)
 
 1. **Click "Run regression"** on the Regression card.
 2. **Paste the testomat.io test run**: the run link or its ID, for example `#b333fb92`. It is optional; if you leave it empty, the skill picks the right test run or reports **BLOCKED** if it cannot. Below, you see the exact prompt Claude will receive.
@@ -349,7 +349,7 @@ The dashboard's **★ Regression** card has the **▷ Run regression** button. I
 
 > **Test mode.** Check **Test mode: read-only in Jira and testomat.io** in the dialog to try a regression without leaving anything behind: Claude validates the test cases in the browser as usual, but does not create the epic, suite tasks, bugs or summary comment in Jira, and does not mark results in testomat.io. The run is titled **Regression … (test mode)**, its report says so, lists the bugs without Jira keys and notes what it would have created; the app never offers a Jira comment for it. Its run is tagged **Test mode** in **Runs** and does not count in the dashboard's numbers: cases it did not run would otherwise pull the pass rate down.
 
-!["Run regression" dialog with test run #b333fb92 and the command that will run](img/19-regression-dialog.png)
+!["Run regression" dialog with test run #b333fb92, the test mode option and the prompt Claude will receive](img/19-regression-dialog.png)
 
 The button appears on any test type whose name contains "Regres" and that is marked with ★. The requirements are the same as for the orchestrator (section 4): Claude Code installed and the skill available. The app only accepts testomat.io links or run IDs (the accepted domains are configured in **Sites & skills**).
 
@@ -360,7 +360,7 @@ The button appears on any test type whose name contains "Regres" and that is mar
 1. **When you launch it**, the app immediately creates an **In progress** run in **Runs** (for example "Smoke STG with Claude · running"), with its type, environment and, for the orchestrator, the ticket.
 2. **When it finishes**, Claude reports the result to the app and **that same run is completed** with the verdict in the title, the result, the cases, the bugs, the minutes, and notes with the summary and the link.
 
-![Runs with an "In progress" smoke, an AVM-7061 orchestrator with PASSED W/F, a GO smoke and a NO-GO regression](img/22-runs-automated.png)
+![Runs with an AVM-7061 orchestrator and a smoke on STG in progress, and an AVM-7057 orchestrator with PASSED W/F](img/22-runs-automated.png)
 
 How the verdict maps to the run result:
 
@@ -372,7 +372,7 @@ How the verdict maps to the run result:
 
 The dashboard also shows them in the **Automated QA runs** section. It lists **every run of today** (in progress, or started or finished today) and says how many there are; with fewer than 6, it goes on with the latest ones of earlier days:
 
-!["Automated QA runs" section: smoke running on STG, AVM-7061 orchestrator PASSED W/F, QA smoke GO and regression NO-GO](img/20-automated-qa-runs.png)
+!["Automated QA runs" section: AVM-7061 orchestrator and smoke on STG running, AVM-7057 orchestrator PASSED W/F, an STG smoke GO and one NO-GO, and a regression NO-GO](img/20-automated-qa-runs.png)
 
 - **Running**: Claude is still working in the background. The app checks every 10 seconds whether there is a result, without you having to reload.
 - **With a verdict** (GO, GO W/C, NO-GO, BLOCKED, PASSED, PASSED W/F, FAILED; GO W/C and PASSED W/F in yellow, since they pass with something to review): Claude finished and reported the cases, the bugs, a short summary and, if there is one, the link to the report, epic or comment (↗ icon). The app notifies you with, for example, "Smoke STG: GO" and, in the desktop app, with a system notification; clicking it opens that run's QA report.
@@ -393,7 +393,7 @@ While a run is in progress, the dashboard shows it in several places:
 
 Click any of those indicators to open the run. You see the **Live activity**: what Claude says and each browser action, for example `Chrome · navigate: https://staging.alpinevm.com`. It refreshes every 4 seconds. The **Stop** button (asks for confirmation) ends the process and leaves the run as **BLOCKED**.
 
-![Report of a smoke test in progress: Running · 6 min, the Stop button and Claude's live activity](img/25-live-activity.png)
+![Report of a smoke test in progress: how long it has been running, the Stop button and Claude's live activity](img/25-live-activity.png)
 
 #### QA report of a run
 
@@ -417,7 +417,7 @@ How the result arrives: when it launches the skill, the app adds a final instruc
 
 Since they are normal runs, they count in the KPIs and charts, and the latest smoke test and the latest regression appear on their cards:
 
-![Smoke and Regression cards with their latest Claude run: Smoke QA GO (Passed) and Regression NO-GO (Failed)](img/21-suites-with-results.png)
+![Smoke and Regression cards with their latest Claude run: Smoke STG GO (Passed) and Regression NO-GO (Failed)](img/21-suites-with-results.png)
 
 If Claude never reports, you can complete the "In progress" run by hand with **Edit** in **Runs**.
 
@@ -432,7 +432,7 @@ It uses Claude Code with your session, like the runs: no API key needed. Each an
 
 ## 6. Read the dashboard
 
-![Full dashboard: greeting, today's summary, tickets to test and KPIs](img/04-dashboard.png)
+![Dashboard: greeting, your day, the next step and the tickets to test](img/04-dashboard.png)
 
 From top to bottom:
 
@@ -446,7 +446,7 @@ From top to bottom:
 
 **Summary.** Choose the period at the top right: **7 days**, **30 days**, **90 days** or **All**.
 
-![Summary section with KPIs, highlighted suites and charts](img/10-summary.png)
+![Summary section with KPIs, records, highlighted suites and the Performance card](img/10-summary.png)
 
 | KPI | How it is calculated |
 | --- | --- |
@@ -464,6 +464,9 @@ Below the KPIs:
 
 - **Highlighted suites** (types with ★): result, title, date and environment of the **latest** run, and how many there were in the period.
 - **Performance**: how the app under test answers, from the last 1-user check of each [critical scenario](#critical-scenarios). It counts the ones that fail, are slow, answer well or were not checked (click one to see them in **Scenarios**), and lists under **To review** the ones that need a look: click one to open it. **Check all** checks them one after another. It does not depend on the period, and it is not shown until some scenario can be checked.
+
+  ![Performance card: how many scenarios fail, are slow, answer well or were not checked, and the two to review](img/26-performance-card.png)
+
 - **Activity**: bars per day (7 and 30 days) or per week (90 days and All), colored by result. Hover over a bar to see the details.
 - **By test type**: how many runs of each type and with what result.
 - **Latest runs**: all your runs, newest first, 8 per page. **Older →** and **← Newer**, above and below the list, move through them. To search or filter, use the **Runs** tab.
@@ -510,6 +513,8 @@ The **Scenarios** view (`⌘5`) keeps the critical and main flows of the app und
 - The **API calls** it makes: method, path with its variables in braces (`/api/work-order-details/{workOrderId}`), parameters, and the time and size measured as a baseline. A call marked **to capture** is expected but was not seen in the traffic yet (usually write flows, which need a session allowed to create test data).
 - **Test data**, **expected load**, **SLA**, and whether a performance script covers it: **No script**, **Script in progress** or **Scripted**, with the script's path or link.
 
+![Scenarios view: a tile per result on top and the scenarios grouped by priority, each with its slowest answer against its limit](img/27-scenarios.png)
+
 **How they answer, at a glance.** The tiles on top count the scenarios by their last 1-user check: **Failing**, **Slow**, **No result** (only when a check could not run), **Answer well**, **Not checked** and **Not checkable**. Click a tile to see only those; click it again to see them all. Each row shows the slowest answer next to its limit, and when it was checked. Click a row to open the scenario.
 
 **See by module** opens the coverage map: every module the scenarios must cover (**Edit modules**: one per line, every module the app has): red for a module without scenarios, amber when some scenario has no finished script, green when all are scripted, and how many critical ones still lack a script. Click a module to filter the list.
@@ -525,6 +530,8 @@ The **Scenarios** view (`⌘5`) keeps the critical and main flows of the app und
 - **Check all** runs every scenario in the list that can be checked, one after another, and says about how long it takes. Filter first (by module, priority or tile) to check only some of them.
 - While it runs, a bar that stays in view says which scenario it is on and how long is left. **Stop** in a row ends only that check; **Remove** takes a waiting one out of the line; **Stop all** ends everything. A check that is stopped saves nothing, and closing the app stops them too. A notice tells you when they end.
 - Open a scenario to see the result: first whether every call answers, then each call with its time against the limit, the failing ones first with what they answered. **Slow** marks a call that went over the limit at least once. The limit is the one in the scenario's **SLA** ("p95 < 5 s"), or 2 s if it names none.
+![An open scenario: the 3 calls answer and one is slow, with its times against the limit, what the user does and the data for the performance test](img/28-scenario-result.png)
+
 - **Against baseline** compares the median with what the call took when the scenario was captured. **Similar** means a difference under 20% or 50 ms: with so few samples it says nothing.
 - **Before the first check** you need three things. The app says which one is missing:
   1. JMeter (see [Set up this Mac](#set-up-this-mac)).
@@ -542,7 +549,7 @@ The **Runs** view (`⌘2`) lists your whole history, from newest to oldest. It s
 
 **Search and filter.** The search box (`⌘F` or `/`) searches title, ticket and notes. You can combine it with type, environment, result and a date range (from / to). **Clear filters** shows everything again. Search and filters always look at every run, not only the ones on screen.
 
-![Runs filtered by "AVM" and result Failed: 2 of 26 runs](img/12-runs-filtered.png)
+![Runs filtered by "AVM" and result Failed: 4 of 29 runs](img/12-runs-filtered.png)
 
 **Row actions:**
 
@@ -571,7 +578,7 @@ In **Types & settings** (`⌘3`):
 
 **Environments.**
 
-![Environments card with QA, Staging and Prod](img/15-environments.png)
+![Environments card with QA, STG, PROD and Local](img/15-environments.png)
 
 Add the environments you test on and remove the ones you do not use with the ×. Removing an environment does not change the runs that already use it.
 
@@ -656,7 +663,7 @@ In the desktop app, **Help → Show the app log** opens the log in Finder and **
 
 The app checks for a new version when it opens and every 6 hours (**Help → Check for updates…** checks right away). When there is one, the header shows **Version X available**; it leads to **Types & settings → App version**:
 
-![App version: a new version with the download for this Mac, the install steps and what changed](img/20-update.png)
+![App version: a new version with the download for this Mac, the install steps and "What changed"](img/20-update.png)
 
 1. **Download for Apple Silicon (.dmg)** (or **Intel**) downloads the installer for your Mac. **What changed** has the release notes.
 2. Wait for the runs in progress and the queue to finish (the card warns you): quitting the app stops them. Then quit QA Dashboard and drag the new app from the `.dmg` to **Applications**, replacing the old one.
