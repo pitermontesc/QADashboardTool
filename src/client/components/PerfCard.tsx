@@ -1,0 +1,135 @@
+import { useMemo } from 'react';
+import { dateTime, relativeTime } from '../../shared/dates';
+import { formatMs, perfMinutes, perfOverview, perfProgress, perfSeconds, type PerfStatus } from '../../shared/perf';
+import { perfPlan, scenarioIn } from '../../shared/scenarios';
+import type { PerfState, Scenario } from '../../shared/types';
+import { useLang, useText } from '../i18n';
+import { useNow } from '../useNow';
+import { Icon } from './icons';
+import { PerfBar } from './PerfCheckPanel';
+import { STATUS_LOOK } from './ScenarioRow';
+
+/** Scenarios listed here; the rest are one click away, in Scenarios. */
+const SHOWN = 4;
+/** In the bar and its legend; scenarios that cannot be checked are only counted. */
+const PARTS = ['fail', 'problem', 'slow', 'ok', 'unchecked'] as const satisfies readonly PerfStatus[];
+
+type Parts = Record<(typeof PARTS)[number], (n: number) => string>;
+
+const TEXT = {
+  es: {
+    title: 'Performance',
+    checked: (n: number, total: number) => `${n} de ${total} escenarios se comprueban con 1 usuario`,
+    last: (ago: string) => `última comprobación ${ago}`,
+    part: { fail: () => 'con fallos', problem: () => 'sin resultado', slow: (n) => (n === 1 ? 'lento' : 'lentos'), ok: (n) => (n === 1 ? 'responde bien' : 'responden bien'), unchecked: () => 'sin comprobar' } satisfies Parts as Parts,
+    show: (what: string) => `Ver en Escenarios: ${what}`,
+    attention: 'Para revisar',
+    failing: (n: number) => `${n} ${n === 1 ? 'llamada falla' : 'llamadas fallan'}`, notRun: 'No se pudo comprobar',
+    slowest: 'Lo más lento', of: (limit: string) => `de ${limit}`,
+    more: (n: number) => `y ${n} más`,
+    never: 'Todavía no se ha comprobado ningún escenario.',
+    allOk: 'Todos los escenarios comprobados responden a tiempo.',
+    checkAll: (n: number) => (n === 1 ? 'Comprobar 1 escenario' : `Comprobar los ${n}`), about: (min: number) => `~${min} min`,
+    checkAllTitle: 'Uno tras otro, con 1 usuario. Solo lee y se puede detener.',
+    running: (n: number, total: number) => (total > 1 ? `Comprobando ${n} de ${total}` : 'Comprobando'),
+    seeProgress: 'Ver el progreso en Escenarios',
+    open: 'Ver escenarios',
+  },
+  en: {
+    title: 'Performance',
+    checked: (n: number, total: number) => `${n} of ${total} scenarios are checked with 1 user`,
+    last: (ago: string) => `last check ${ago}`,
+    part: { fail: () => 'failing', problem: () => 'without a result', slow: () => 'slow', ok: (n) => (n === 1 ? 'answers well' : 'answer well'), unchecked: () => 'not checked' } satisfies Parts as Parts,
+    show: (what: string) => `See in Scenarios: ${what}`,
+    attention: 'To review',
+    failing: (n: number) => `${n} ${n === 1 ? 'call fails' : 'calls fail'}`, notRun: 'Could not be checked',
+    slowest: 'Slowest', of: (limit: string) => `of ${limit}`,
+    more: (n: number) => `and ${n} more`,
+    never: 'No scenario has been checked yet.',
+    allOk: 'Every scenario checked answers in time.',
+    checkAll: (n: number) => (n === 1 ? 'Check 1 scenario' : `Check all ${n}`), about: (min: number) => `~${min} min`,
+    checkAllTitle: 'One after another, with 1 user. It only reads, and you can stop it.',
+    running: (n: number, total: number) => (total > 1 ? `Checking ${n} of ${total}` : 'Checking'),
+    seeProgress: 'See the progress in Scenarios',
+    open: 'See scenarios',
+  },
+};
+
+interface PerfCardProps {
+  items: readonly Scenario[];
+  perf: PerfState | undefined;
+  onCheck: (ids: string[]) => void;
+  /** Opens Scenarios: on one scenario, filtered by a result, or as it is. */
+  onOpen: (focus: { id?: string; result?: PerfStatus }) => void;
+}
+
+/** How the app under test answers, on the dashboard. Nothing until some scenario can be checked. */
+export function PerfCard({ items, perf, onCheck, onOpen }: PerfCardProps) {
+  const lang = useLang();
+  const t = useText(TEXT);
+  const now = useNow(perf?.running ? 1000 : undefined);
+  const { counts, attention, ready, lastAt } = useMemo(() => perfOverview(items.map((s) => scenarioIn(s, lang).scenario), perf), [items, perf, lang]);
+  const checkable = items.length - counts.none;
+  if (!perf || checkable === 0) return null;
+  const plans = new Map(items.map((s) => [s.id, perfPlan(s)]));
+  const progress = perfProgress(perf, (id) => perfSeconds(plans.get(id) ?? null), now);
+
+  return (
+    <div className="card perf-card">
+      <div className="card-head">
+        <div>
+          <h3 className="title">{t.title}</h3>
+          <p className="hint" title={lastAt === null ? undefined : dateTime(lastAt, lang)}>
+            {t.checked(checkable, items.length)}{lastAt !== null && ` · ${t.last(relativeTime(lastAt, now, lang))}`}
+          </p>
+        </div>
+        <div className="spacer" />
+        <button className="btn" onClick={() => onOpen({})}>{t.open}</button>
+        {progress ? (
+          <button className="btn running" title={t.seeProgress} onClick={() => onOpen({})}>
+            <span className="spinner" /> {t.running(progress.position, progress.total)} <span className="scn-about">{t.about(Math.max(1, Math.round(progress.secondsLeft / 60)))}</span>
+          </button>
+        ) : (
+          <button className="btn" title={t.checkAllTitle} onClick={() => onCheck(ready.map((r) => r.id))}>
+            <Icon name="gauge" size={14} /> {t.checkAll(ready.length)} <span className="scn-about">{t.about(perfMinutes(ready.map((r) => r.plan)))}</span>
+          </button>
+        )}
+      </div>
+
+      <div className="perf-share" aria-hidden>
+        {PARTS.filter((p) => counts[p] > 0).map((p) => <i key={p} className={`tone-${STATUS_LOOK[p].tone}`} style={{ flex: counts[p] }} />)}
+      </div>
+      <div className="perf-legend">
+        {PARTS.filter((p) => counts[p] > 0).map((p) => (
+          <button key={p} className={`tone-${STATUS_LOOK[p].tone}`} title={t.show(t.part[p](counts[p]))} onClick={() => onOpen({ result: p })}>
+            <span className="perf-legend-icon"><Icon name={STATUS_LOOK[p].icon} size={12} /></span><b>{counts[p]}</b> {t.part[p](counts[p])}
+          </button>
+        ))}
+      </div>
+
+      {attention.length === 0 ? (
+        <p className="hint perf-calm">{lastAt === null ? t.never : t.allOk}</p>
+      ) : (
+        <div className="perf-attention">
+          <h4>{t.attention}</h4>
+          {attention.slice(0, SHOWN).map(({ scenario: s, summary }) => (
+            <button key={s.id} className={`perf-item tone-${STATUS_LOOK[summary.status].tone}`} onClick={() => onOpen({ id: s.id })}>
+              <span className="perf-legend-icon"><Icon name={STATUS_LOOK[summary.status].icon} size={12} /></span>
+              <span className="perf-item-title"><b>{s.title}</b><span className="hint">{s.module}</span></span>
+              {summary.status === 'slow' && summary.worstMs !== null ? (
+                <span className="perf-item-what">
+                  <span><span className="hint">{t.slowest}</span> <b>{formatMs(summary.worstMs, lang)}</b> <span className="hint">{t.of(formatMs(summary.limitMs, lang))}</span></span>
+                  <PerfBar value={summary.worstMs} limit={summary.limitMs} scale={summary.worstMs} tone="warn" />
+                </span>
+              ) : (
+                <span className="perf-item-what">{summary.status === 'fail' ? t.failing(summary.failing) : t.notRun}</span>
+              )}
+              <Icon name="chevron" size={14} />
+            </button>
+          ))}
+          {attention.length > SHOWN && <button className="link" onClick={() => onOpen({})}>{t.more(attention.length - SHOWN)}</button>}
+        </div>
+      )}
+    </div>
+  );
+}

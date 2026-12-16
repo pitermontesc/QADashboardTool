@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { formatDmy } from '../../shared/dates';
-import { perfSeconds, perfSummary, type PerfStatus } from '../../shared/perf';
+import { perfMinutes, perfSummary, type PerfStatus } from '../../shared/perf';
 import {
   SCENARIO_REVIEW_DAYS, coverageByModule, reviewStatus, scenarioIn, scenariosCsvRows, scenariosMarkdown, sortScenarios, PRIORITY_LABEL,
 } from '../../shared/scenarios';
@@ -138,18 +138,20 @@ interface ScenariosViewProps {
   onPerf?: (next: PerfState) => void;
   /** Scenario to open and bring into view at first (from a notice). */
   focusId?: string;
+  /** Result to filter by at first (from the dashboard). */
+  focusResult?: PerfStatus;
   onFocused?: () => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }
 
-export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, focusId, onFocused, onNotice, onError }: ScenariosViewProps) {
+export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, focusId, focusResult, onFocused, onNotice, onError }: ScenariosViewProps) {
   const lang = useLang();
   const t = useText(TEXT);
   const now = useNow();
   const [query, setQuery] = useState('');
   const [priority, setPriority] = useState<ScenarioPriority | ''>('');
-  const [result, setResult] = useState<PerfStatus | ''>('');
+  const [result, setResult] = useState<PerfStatus | ''>(focusResult ?? '');
   const [module, setModule] = useState('');
   const [open, setOpen] = useState<Set<string>>(() => new Set(focusId ? [focusId] : []));
   const [form, setForm] = useState<{ id: string | null; input: ScenarioInput } | null>(null);
@@ -166,10 +168,9 @@ export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, 
     return () => clearTimeout(timer);
   }, [armed]);
   useEffect(() => {
-    if (!focusId) return;
-    document.getElementById(`scenario-${focusId}`)?.scrollIntoView({ block: 'start' });
-    onFocused?.();
-  }, [focusId, onFocused]);
+    if (focusId) document.getElementById(`scenario-${focusId}`)?.scrollIntoView({ block: 'start' });
+    if (focusId || focusResult) onFocused?.();
+  }, [focusId, focusResult, onFocused]);
 
   const review = reviewStatus(scenarios.reviews, now);
   // Each scenario in the app's language: as written, or its translation once Claude made it.
@@ -194,7 +195,7 @@ export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, 
   const filtered = Boolean(query.trim() || priority || module || result);
   // What "Check all" covers: what is in the list, except what is already in the round.
   const checkable = list.filter((s) => status.get(s.id)?.plan && perf && perf.running?.scenarioId !== s.id && !perf.waiting.includes(s.id));
-  const checkMinutes = Math.ceil(checkable.reduce((n, s) => n + perfSeconds(status.get(s.id)?.plan ?? null), 0) / 60);
+  const checkMinutes = perfMinutes(checkable.map((s) => status.get(s.id)?.plan ?? null));
 
   const fail = (error: unknown): void => onError(error instanceof Error ? error.message : String(error));
   const replaceItem = (item: Scenario): void =>

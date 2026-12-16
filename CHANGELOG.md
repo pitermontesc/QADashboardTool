@@ -8,6 +8,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **Check all the scenarios at once.** **Check all** in **Scenarios** runs, one after another, every scenario in the list that can be checked, and says about how long it takes. A bar that stays in view shows which one it is on, how long is left and **Stop all**. You can also add scenarios while another is checked, or take one out of the line. If sign-in fails, JMeter is missing or the environment does not answer, the rest are cancelled.
 - **How the scenarios answer, at a glance.** Tiles on top count the scenarios that fail, are slow, answer well or were not checked, and each one filters the list. Each row shows its slowest answer against its limit.
 
+- **Performance, on the dashboard too.** A card says how many scenarios fail, are slow, answer well or were not checked, lists the ones to review, and has **Check all**. A click on a number or on a scenario opens it in **Scenarios**.
+
 ### Changed
 - **The Scenarios view is organized around the results.** The list is grouped by priority and each row has its **Check** button. The coverage map is behind **See by module**, and export and import are in **More**. An open scenario shows the result first, then what the user does and the data for the performance test.
 - **The result is easier to read.** It says first whether every call answers, then shows each time as a bar with its limit, and how it compares with the baseline. Differences too small to mean anything say **Similar**.

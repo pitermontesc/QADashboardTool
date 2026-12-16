@@ -8,11 +8,13 @@ import {
 import { canOrchestrate, orchestratorCommand, isRegressionType, isSmokeType, siteForStatus } from '../../shared/orchestrator';
 import { claimFor, claimText, ownLastValidation } from '../../shared/claims';
 import { RESULTS, type AppState, type Automation, type JiraTicket, type QueueItem, type TicketClaim } from '../../shared/types';
+import type { PerfStatus } from '../../shared/perf';
 import { queuePosition, queuedOf, ticketsToValidate } from '../../shared/queue';
 import { QueuePanel } from './Queue';
 import { SetupBanner } from './SetupCard';
 import { Automations, elapsedMin, runningOf } from './Automations';
 import { LatestRuns } from './LatestRuns';
+import { PerfCard } from './PerfCard';
 import { useLang, useText } from '../i18n';
 import { useNow } from '../useNow';
 import { Icon } from './icons';
@@ -206,6 +208,9 @@ interface DashboardProps {
   onOpenReport: (automation: Automation) => void;
   onNewRun: () => void;
   onOpenSettings: () => void;
+  /** Checks these scenarios with 1 user. */
+  onCheckScenarios: (ids: string[]) => void;
+  onOpenScenarios: (focus: { id?: string; result?: PerfStatus }) => void;
 }
 
 /** Segments stacked by result; used in both charts. */
@@ -524,7 +529,7 @@ function Onboarding({ jiraConnected, onOpenSettings, onNewRun, t }: { jiraConnec
 
 export function Dashboard({
   state, jiraLoading, onRefreshJira, onTicket, onOrchestrate, launching, onRegression, onValidateAll, onQueueMove, onQueueRemove, onQueueResume, onSmoke,
-  onDismissAutomation, onOpenReport, onNewRun, onOpenSettings,
+  onDismissAutomation, onOpenReport, onNewRun, onOpenSettings, onCheckScenarios, onOpenScenarios,
 }: DashboardProps) {
   const [period, setPeriod] = useState<Period>(30);
   const lang = useLang();
@@ -766,6 +771,8 @@ export function Dashboard({
           })}
         </div>
       )}
+
+      <PerfCard items={state.scenarios.items} perf={state.perf} onCheck={onCheckScenarios} onOpen={onOpenScenarios} />
 
       <Automations automations={state.automations} runs={state.runs} onDismiss={onDismissAutomation} onOpen={onOpenReport} />
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMs, perfChange, perfLimitMs, perfProgress, perfSummary } from '../src/shared/perf';
+import { formatMs, perfChange, perfLimitMs, perfMinutes, perfOverview, perfProgress, perfSummary } from '../src/shared/perf';
 import type { PerfCall, PerfState, Scenario } from '../src/shared/types';
 
 /**
@@ -59,4 +59,20 @@ it('tells how far the round is, and never gets to the end before the check does'
 
 it('writes a short time in each language', () => {
   expect([formatMs(744, 'es'), formatMs(1070, 'es'), formatMs(1070, 'en'), formatMs(2000, 'en')]).toEqual(['744 ms', '1,1 s', '1.1 s', '2 s']);
+});
+
+it('sums up every scenario: what needs a look first, and what can still be checked', () => {
+  const items = ['ok', 'slow', 'slower', 'broken', 'blocked', 'new'].map((id) => scenario({ id, script: `performance/x/${id}.jmx` }));
+  const check = (plan: string, finishedAt: number, c: Partial<PerfCall>) => ({ plan, startedAt: 1, finishedAt, ok: !c.failed, calls: [call(c)] });
+  const perf = state(null, {
+    running: { scenarioId: 'new', startedAt: 1 }, waiting: ['ok'], problems: { blocked: 'timeout' },
+    checks: { ok: check('ok', 5, {}), slow: check('slow', 9, { maxMs: 2500 }), slower: check('slower', 7, { maxMs: 4000 }), broken: check('broken', 8, { failed: 1 }) },
+  });
+  const all = perfOverview([...items, scenario({ id: 'writes', kind: 'write' })], perf);
+  expect(all.counts).toEqual({ ok: 1, slow: 2, fail: 1, problem: 1, unchecked: 1, none: 1 });
+  expect(all.attention.map((a) => a.scenario.id)).toEqual(['broken', 'blocked', 'slower', 'slow']);
+  expect(all.ready.map((r) => r.id)).toEqual(['slow', 'slower', 'broken', 'blocked']);
+  expect(all.lastAt).toBe(9);
+  expect(perfOverview(items, state(null)).lastAt).toBeNull();
+  expect(perfMinutes(['login', 'part-list'])).toBe(4);
 });

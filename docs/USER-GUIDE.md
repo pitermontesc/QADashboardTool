@@ -463,6 +463,7 @@ Runs in test mode (tagged **Test mode** in Runs) are rehearsals: no KPI, chart o
 Below the KPIs:
 
 - **Highlighted suites** (types with ★): result, title, date and environment of the **latest** run, and how many there were in the period.
+- **Performance**: how the app under test answers, from the last 1-user check of each [critical scenario](#critical-scenarios). It counts the ones that fail, are slow, answer well or were not checked (click one to see them in **Scenarios**), and lists under **To review** the ones that need a look: click one to open it. **Check all** checks them one after another. It does not depend on the period, and it is not shown until some scenario can be checked.
 - **Activity**: bars per day (7 and 30 days) or per week (90 days and All), colored by result. Hover over a bar to see the details.
 - **By test type**: how many runs of each type and with what result.
 - **Latest runs**: all your runs, newest first, 8 per page. **Older →** and **← Newer**, above and below the list, move through them. To search or filter, use the **Runs** tab.

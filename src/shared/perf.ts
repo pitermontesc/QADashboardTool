@@ -83,3 +83,32 @@ export function perfProgress(perf: PerfState, secondsOf: (id: string) => number,
 /** "744 ms", "1.1 s" (en) or "1,1 s" (es): short, for a headline. The tables keep everything in ms, to compare. */
 export const formatMs = (ms: number, lang: 'es' | 'en'): string =>
   ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toLocaleString(lang === 'en' ? 'en-US' : 'es-ES', { maximumFractionDigits: 1 })} s`;
+
+export interface PerfOverview {
+  counts: Record<PerfStatus, number>;
+  /** What needs a look: failing first, then the ones without a result, then the slow ones; the slowest first in each. */
+  attention: { scenario: Scenario; summary: PerfSummary }[];
+  /** Scenarios a "Check all" would add: checkable, and neither running nor waiting. */
+  ready: { id: string; plan: string }[];
+  /** When the last check ended; null when there is none. */
+  lastAt: number | null;
+}
+
+/** How the app under test answers, over all its scenarios. */
+export function perfOverview(items: readonly Scenario[], perf: PerfState | undefined): PerfOverview {
+  const counts: Record<PerfStatus, number> = { fail: 0, slow: 0, problem: 0, ok: 0, unchecked: 0, none: 0 };
+  const all = items.map((scenario) => ({ scenario, summary: perfSummary(scenario, perf) }));
+  for (const { summary } of all) counts[summary.status]++;
+  const rank = (s: PerfStatus): number => ['fail', 'problem', 'slow'].indexOf(s);
+  const times = all.flatMap(({ summary }) => (summary.check ? [summary.check.finishedAt] : []));
+  return {
+    counts,
+    attention: all.filter(({ summary }) => rank(summary.status) >= 0)
+      .sort((a, b) => rank(a.summary.status) - rank(b.summary.status) || (b.summary.worstMs ?? 0) - (a.summary.worstMs ?? 0)),
+    ready: all.flatMap(({ scenario: { id }, summary: { plan } }) => (plan && perf && perf.running?.scenarioId !== id && !perf.waiting.includes(id) ? [{ id, plan }] : [])),
+    lastAt: times.length ? Math.max(...times) : null,
+  };
+}
+
+/** About how many minutes checking these plans takes, one after another. */
+export const perfMinutes = (plans: readonly (string | null)[]): number => Math.ceil(plans.reduce((n, p) => n + perfSeconds(p), 0) / 60);

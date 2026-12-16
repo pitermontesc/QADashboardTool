@@ -22,7 +22,7 @@ const TEXT = {
     inTime: (limit: string) => `todo en menos de ${limit}`,
     slow: (n: number, limit: string) => `${n} ${n === 1 ? 'pasó' : 'pasaron'} de ${limit}`,
     at: (ago: string) => `Comprobado ${ago}`,
-    call: 'Llamada', time: 'Tiempo', median: 'Mediana', max: 'Máximo', change: 'Frente a la referencia', size: 'Tamaño', fails: 'Falla', over: 'Lenta',
+    call: 'Llamada', median: 'Mediana', max: 'Máximo', change: 'Frente a la referencia', size: 'Tamaño', fails: 'Falla', over: 'Lenta',
     scale: (limit: string) => `límite ${limit}`,
     bar: (median: number, max: number, limit: number) => `Mediana ${median} ms · máximo ${max} ms · límite ${limit} ms`,
     reference: (ms: number) => `Referencia: ${ms} ms`,
@@ -55,7 +55,7 @@ const TEXT = {
     inTime: (limit: string) => `all in under ${limit}`,
     slow: (n: number, limit: string) => `${n} went over ${limit}`,
     at: (ago: string) => `Checked ${ago}`,
-    call: 'Call', time: 'Time', median: 'Median', max: 'Max', change: 'Against baseline', size: 'Size', fails: 'Fails', over: 'Slow',
+    call: 'Call', median: 'Median', max: 'Max', change: 'Against baseline', size: 'Size', fails: 'Fails', over: 'Slow',
     scale: (limit: string) => `limit ${limit}`,
     bar: (median: number, max: number, limit: number) => `Median ${median} ms · max ${max} ms · limit ${limit} ms`,
     reference: (ms: number) => `Baseline: ${ms} ms`,
@@ -143,7 +143,7 @@ export function PerfCheckPanel({ scenario, perf, onCheck, onStop }: PerfCheckPan
               <thead>
                 <tr>
                   <th>{t.call}</th>
-                  <th className="perf-bar-head" aria-hidden>{t.time}<span style={{ left: `${(limitMs / scale) * 100}%` }} className={limitMs / scale > 0.5 ? 'end' : ''}>{t.scale(limit)}</span></th>
+                  <th className="perf-bar-head" aria-hidden><span style={{ left: `${(limitMs / scale) * 100}%` }} className={limitMs / scale > 0.5 ? 'end' : ''}>{t.scale(limit)}</span></th>
                   <th>{t.median}</th><th>{t.max}</th><th>{t.change}</th><th>{t.size}</th>
                 </tr>
               </thead>

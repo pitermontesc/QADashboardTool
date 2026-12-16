@@ -176,8 +176,12 @@ export function App() {
   /** A teammate's report opened from the team view (read only). */
   const [teamReport, setTeamReport] = useState<{ automation: Automation; member: TeamMember } | null>(null);
   const [tab, setTab] = useState<Tab>('dash');
-  /** The scenario a notice opened; `at` makes each click count. */
-  const [scenarioFocus, setScenarioFocus] = useState<{ id?: string; at: number }>({ at: 0 });
+  /** What Scenarios opens on (from a notice or the dashboard): one scenario or a result; `at` makes each click count. */
+  const [scenarioFocus, setScenarioFocus] = useState<{ id?: string; result?: PerfStatus; at: number }>({ at: 0 });
+  const openScenarios = (focus: { id?: string; result?: PerfStatus }): void => {
+    setScenarioFocus({ ...focus, at: Date.now() });
+    setTab('scenarios');
+  };
   const [form, setForm] = useState<FormState | null>(null);
   const [jiraLoading, setJiraLoading] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -272,8 +276,7 @@ export function App() {
       const count = (s: PerfStatus): number => results.filter((r) => r.status === s).length;
       const show = (id?: string) => (): void => {
         window.focus();
-        setScenarioFocus({ id, at: Date.now() });
-        setTab('scenarios');
+        openScenarios({ id });
       };
       if (single?.problem) announce(scenarioIn(single.scenario, current).scenario.title, TEXT[current].perfNotRun, show(single.scenario.id));
       else if (single?.check) announce(scenarioIn(single.scenario, current).scenario.title, TEXT[current].perfDone(single.failing, single.slow, single.check.calls.length), show(single.scenario.id));
@@ -412,6 +415,14 @@ export function App() {
     setState((s) => (s ? change(s) : s));
   };
   const patch = (changes: Partial<AppState>): void => update((s) => ({ ...s, ...changes }));
+  const checkScenarios = async (ids: string[]): Promise<void> => {
+    try {
+      const perf = await api.checkScenarios(ids);
+      patch({ perf });
+    } catch (error) {
+      fail(error);
+    }
+  };
   /** Replaces one automation in the current state (not in the state this render saw). */
   const putAutomation = (updated: Automation): void =>
     update((s) => ({ ...s, automations: s.automations.map((a) => (a.id === updated.id ? updated : a)) }));
@@ -787,6 +798,8 @@ export function App() {
             onOpenReport={(a) => setReportId(a.id)}
             onNewRun={newRun}
             onOpenSettings={() => setTab('config')}
+            onCheckScenarios={(ids) => void checkScenarios(ids)}
+            onOpenScenarios={openScenarios}
           />
         )}
         {tab === 'runs' && (
@@ -804,6 +817,7 @@ export function App() {
             translating={state.translating}
             key={scenarioFocus.at}
             focusId={scenarioFocus.id}
+            focusResult={scenarioFocus.result}
             onFocused={() => setScenarioFocus((f) => ({ at: f.at }))}
             perf={state.perf}
             onChange={(scenarios) => setState((s) => (s ? { ...s, scenarios } : s))}
