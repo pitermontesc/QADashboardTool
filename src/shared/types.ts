@@ -606,8 +606,12 @@ export interface PerfCheck {
 
 export interface PerfState {
   running: { scenarioId: string; startedAt: number } | null;
-  /** The last check that could not run, until the next one starts. */
-  problem: { scenarioId: string; code: PerfProblem } | null;
+  /** Scenarios waiting for their turn: they are checked one at a time. */
+  waiting: string[];
+  /** The current round, or the last one: every scenario in it, in order, without the stopped ones. */
+  round: { startedAt: number; ids: string[] } | null;
+  /** Checks that could not run, by scenario id, until the next round. */
+  problems: Record<string, PerfProblem>;
   /** By scenario id. */
   checks: Record<string, PerfCheck>;
 }

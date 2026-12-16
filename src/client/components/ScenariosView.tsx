@@ -1,21 +1,24 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { formatDmy } from '../../shared/dates';
+import { perfSeconds, perfSummary, type PerfStatus } from '../../shared/perf';
 import {
-  COVERAGE_LABEL, KIND_LABEL, PRIORITY_LABEL, SCENARIO_REVIEW_DAYS, coverageByModule, reviewStatus, scenarioIn, scenariosCsvRows, scenariosMarkdown, sortScenarios,
+  SCENARIO_REVIEW_DAYS, coverageByModule, reviewStatus, scenarioIn, scenariosCsvRows, scenariosMarkdown, sortScenarios, PRIORITY_LABEL,
 } from '../../shared/scenarios';
-import { SCENARIO_COVERAGE, SCENARIO_PRIORITIES, type PerfState, type Scenario, type ScenarioCoverage, type ScenarioInput, type ScenarioPriority, type ScenariosState } from '../../shared/types';
+import { SCENARIO_PRIORITIES, type PerfState, type Scenario, type ScenarioInput, type ScenarioPriority, type ScenariosState } from '../../shared/types';
 import { api } from '../api';
 import { csvCell, download } from '../exporters';
 import { useLang, useText } from '../i18n';
 import { useNow } from '../useNow';
 import { Icon } from './icons';
-import { PerfCheckPanel } from './PerfCheckPanel';
+import { PerfRound } from './PerfRound';
 import { ScenarioForm, emptyScenario } from './ScenarioForm';
+import { STATUS_LOOK, ScenarioRow } from './ScenarioRow';
+import { Menu } from './ui';
 
 const TEXT = {
   es: {
     title: 'Escenarios críticos',
-    intro: 'Los flujos principales de la app bajo prueba, escritos para que cualquier QA los entienda y para escribir sus scripts de performance.',
+    intro: 'Los flujos principales de la app bajo prueba: si responden, cuánto tardan y qué hace el usuario en cada uno.',
     review: 'Revisión quincenal',
     reviewHint: `Cada ${SCENARIO_REVIEW_DAYS} días, revisa que los escenarios cubran toda la app: módulos nuevos, flujos que cambiaron y llamadas a la API nuevas.`,
     never: 'Aún no hay revisiones.',
@@ -27,6 +30,8 @@ const TEXT = {
     confirmReview: 'Guardar revisión',
     cancel: 'Cancelar',
     reviewed: 'Revisión guardada',
+    scripts: (n: number, total: number) => `${n} de ${total} escenarios con script`,
+    byModule: 'Ver por módulo', hideModules: 'Ocultar módulos',
     coverage: 'Cobertura por módulo',
     coverageHint: 'En rojo, los módulos sin escenarios; en ámbar, con escenarios sin script; en verde, todos con script. Pulsa uno para filtrar.',
     moduleCount: (n: number, scripted: number) => (n === 0 ? 'Sin escenarios' : `${n} ${n === 1 ? 'escenario' : 'escenarios'} · ${scripted} con script`),
@@ -35,7 +40,16 @@ const TEXT = {
     modulesHint: 'Un módulo por línea: todos los que la app tiene, para ver cuáles faltan.',
     saveModules: 'Guardar módulos',
     search: 'Buscar escenarios…',
-    allPriorities: 'Todas', allCoverage: 'Todos los scripts', allModules: 'Todos los módulos',
+    priority: 'Prioridad', module: 'Módulo', allPriorities: 'Toda prioridad', allModules: 'Todos los módulos', clear: 'Quitar filtros',
+    results: 'Cómo responden los escenarios',
+    tile: {
+      fail: ['Con fallos', 'Alguna llamada falla'], slow: ['Lentos', 'Pasan de su límite'], problem: ['Sin resultado', 'No se pudieron comprobar'],
+      ok: ['Responden bien', 'Todo a tiempo'], unchecked: ['Sin comprobar', 'Listos para comprobar'], none: ['No se comprueban', 'Sin script, o escriben'],
+    } satisfies Record<PerfStatus, [string, string]>,
+    group: { critical: 'Prioridad crítica', high: 'Prioridad alta', medium: 'Prioridad media' } satisfies Record<ScenarioPriority, string>,
+    checkAll: (n: number) => `Comprobar ${n === 1 ? '1 escenario' : `los ${n}`}`, about: (min: number) => `~${min} min`,
+    checkAllTitle: 'Uno tras otro, con 1 usuario. Solo lee y se puede detener.',
+    more: 'Más',
     newScenario: 'Nuevo escenario',
     editScenario: 'Editar escenario',
     exportMd: 'Markdown', exportMdTitle: 'Documento para leer y compartir con el equipo',
@@ -47,16 +61,12 @@ const TEXT = {
     empty: 'Todavía no hay escenarios. Crea el primero o importa un catálogo.',
     noMatch: 'Ningún escenario coincide con los filtros.',
     count: (n: number, total: number) => (n === total ? `${total} escenarios` : `${n} de ${total} escenarios`),
-    goal: 'Por qué importa', preconditions: 'Precondiciones', steps: 'Pasos', requests: 'Llamadas a la API', testData: 'Datos de prueba',
-    load: 'Carga', script: 'Script', notes: 'Notas', toCapture: 'por capturar',
-    method: 'Método', path: 'Ruta', baseline: 'Referencia',
-    edit: 'Editar', remove: 'Borrar', confirm: '¿Confirmar?', removed: 'Escenario borrado', saved: 'Escenario guardado',
-    showDetails: 'Ver detalle', hideDetails: 'Ocultar detalle',
+    removed: 'Escenario borrado', saved: 'Escenario guardado',
     translating: (n: number) => `Traduciendo ${n} ${n === 1 ? 'escenario' : 'escenarios'} al español con Claude… Mientras tanto se muestra el original.`,
   },
   en: {
     title: 'Critical scenarios',
-    intro: 'The main flows of the app under test, written so any QA understands them, and to write their performance scripts.',
+    intro: 'The main flows of the app under test: whether they answer, how long they take and what the user does in each.',
     review: 'Two-weekly review',
     reviewHint: `Every ${SCENARIO_REVIEW_DAYS} days, check that the scenarios cover the whole app: new modules, flows that changed and new API calls.`,
     never: 'No review yet.',
@@ -68,6 +78,8 @@ const TEXT = {
     confirmReview: 'Save review',
     cancel: 'Cancel',
     reviewed: 'Review saved',
+    scripts: (n: number, total: number) => `${n} of ${total} scenarios scripted`,
+    byModule: 'See by module', hideModules: 'Hide modules',
     coverage: 'Coverage by module',
     coverageHint: 'Red: modules without scenarios; amber: scenarios without a script; green: all scripted. Click one to filter.',
     moduleCount: (n: number, scripted: number) => (n === 0 ? 'No scenarios' : `${n} ${n === 1 ? 'scenario' : 'scenarios'} · ${scripted} scripted`),
@@ -76,7 +88,16 @@ const TEXT = {
     modulesHint: 'One module per line: every module the app has, to see which ones are missing.',
     saveModules: 'Save modules',
     search: 'Search scenarios…',
-    allPriorities: 'All', allCoverage: 'All scripts', allModules: 'All modules',
+    priority: 'Priority', module: 'Module', allPriorities: 'Any priority', allModules: 'All modules', clear: 'Clear filters',
+    results: 'How the scenarios answer',
+    tile: {
+      fail: ['Failing', 'Some call fails'], slow: ['Slow', 'Over their limit'], problem: ['No result', 'Could not be checked'],
+      ok: ['Answer well', 'Everything in time'], unchecked: ['Not checked', 'Ready to check'], none: ['Not checkable', 'No script, or they write'],
+    } satisfies Record<PerfStatus, [string, string]>,
+    group: { critical: 'Critical priority', high: 'High priority', medium: 'Medium priority' } satisfies Record<ScenarioPriority, string>,
+    checkAll: (n: number) => (n === 1 ? 'Check 1 scenario' : `Check all ${n}`), about: (min: number) => `~${min} min`,
+    checkAllTitle: 'One after another, with 1 user. It only reads, and you can stop it.',
+    more: 'More',
     newScenario: 'New scenario',
     editScenario: 'Edit scenario',
     exportMd: 'Markdown', exportMdTitle: 'A document to read and share with the team',
@@ -88,17 +109,13 @@ const TEXT = {
     empty: 'No scenarios yet. Create the first one or import a catalog.',
     noMatch: 'No scenario matches the filters.',
     count: (n: number, total: number) => (n === total ? `${total} scenarios` : `${n} of ${total} scenarios`),
-    goal: 'Why it matters', preconditions: 'Preconditions', steps: 'Steps', requests: 'API calls', testData: 'Test data',
-    load: 'Load', script: 'Script', notes: 'Notes', toCapture: 'to capture',
-    method: 'Method', path: 'Path', baseline: 'Baseline',
-    edit: 'Edit', remove: 'Delete', confirm: 'Confirm?', removed: 'Scenario deleted', saved: 'Scenario saved',
-    showDetails: 'Show details', hideDetails: 'Hide details',
+    removed: 'Scenario deleted', saved: 'Scenario saved',
     translating: (n: number) => `Translating ${n} ${n === 1 ? 'scenario' : 'scenarios'} into English with Claude… The original is shown meanwhile.`,
   },
 };
 
-const PRIORITY_TONE: Record<ScenarioPriority, string> = { critical: 'bad', high: 'warn', medium: 'muted' };
-const COVERAGE_TONE: Record<ScenarioCoverage, string> = { none: 'muted', 'in-progress': 'prog', scripted: 'ok' };
+/** The tiles, worst first: what needs attention is read before what is fine. */
+const TILES: readonly PerfStatus[] = ['fail', 'slow', 'problem', 'ok', 'unchecked', 'none'];
 const DAY_MS = 86_400_000;
 
 /** The file the JSON export writes and the import reads. */
@@ -119,22 +136,26 @@ interface ScenariosViewProps {
   perf?: PerfState;
   onChange: (next: ScenariosState) => void;
   onPerf?: (next: PerfState) => void;
+  /** Scenario to open and bring into view at first (from a notice). */
+  focusId?: string;
+  onFocused?: () => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }
 
-export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, onNotice, onError }: ScenariosViewProps) {
+export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, focusId, onFocused, onNotice, onError }: ScenariosViewProps) {
   const lang = useLang();
   const t = useText(TEXT);
   const now = useNow();
   const [query, setQuery] = useState('');
   const [priority, setPriority] = useState<ScenarioPriority | ''>('');
-  const [coverage, setCoverage] = useState<ScenarioCoverage | ''>('');
+  const [result, setResult] = useState<PerfStatus | ''>('');
   const [module, setModule] = useState('');
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [open, setOpen] = useState<Set<string>>(() => new Set(focusId ? [focusId] : []));
   const [form, setForm] = useState<{ id: string | null; input: ScenarioInput } | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [reviewNotes, setReviewNotes] = useState('');
+  const [showModules, setShowModules] = useState(false);
   const [editingModules, setEditingModules] = useState(false);
   const [modulesText, setModulesText] = useState('');
   const [armed, setArmed] = useState<string | null>(null);
@@ -144,24 +165,36 @@ export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, 
     const timer = setTimeout(() => setArmed(null), 3000);
     return () => clearTimeout(timer);
   }, [armed]);
+  useEffect(() => {
+    if (!focusId) return;
+    document.getElementById(`scenario-${focusId}`)?.scrollIntoView({ block: 'start' });
+    onFocused?.();
+  }, [focusId, onFocused]);
 
-  const status = reviewStatus(scenarios.reviews, now);
+  const review = reviewStatus(scenarios.reviews, now);
   // Each scenario in the app's language: as written, or its translation once Claude made it.
   const shown = useMemo(() => scenarios.items.map((s) => scenarioIn(s, lang)), [scenarios.items, lang]);
   const items = useMemo(() => shown.map((x) => x.scenario), [shown]);
   const untranslated = shown.filter((x) => x.pending).length;
   const map = useMemo(() => coverageByModule(items, scenarios.modules), [items, scenarios.modules]);
   const moduleNames = map.map((m) => m.module);
-  const list = useMemo(() => {
+  const status = useMemo(() => new Map(items.map((s) => [s.id, perfSummary(s, perf)])), [items, perf]);
+  const matching = useMemo(() => {
     const q = query.trim().toLowerCase();
     return sortScenarios(items).filter(
       (s) =>
         (!priority || s.priority === priority) &&
-        (!coverage || s.coverage === coverage) &&
         (!module || s.module.trim().toLowerCase() === module.toLowerCase()) &&
         (!q || [s.title, s.module, s.goal, s.notes, ...s.steps, ...s.requests.map((r) => r.path)].join(' ').toLowerCase().includes(q)),
     );
-  }, [items, query, priority, coverage, module]);
+  }, [items, query, priority, module]);
+  const list = result ? matching.filter((s) => status.get(s.id)?.status === result) : matching;
+  const scripted = items.filter((s) => s.coverage === 'scripted').length;
+  const criticalOpen = map.reduce((n, m) => n + m.criticalOpen, 0);
+  const filtered = Boolean(query.trim() || priority || module || result);
+  // What "Check all" covers: what is in the list, except what is already in the round.
+  const checkable = list.filter((s) => status.get(s.id)?.plan && perf && perf.running?.scenarioId !== s.id && !perf.waiting.includes(s.id));
+  const checkMinutes = Math.ceil(checkable.reduce((n, s) => n + perfSeconds(status.get(s.id)?.plan ?? null), 0) / 60);
 
   const fail = (error: unknown): void => onError(error instanceof Error ? error.message : String(error));
   const replaceItem = (item: Scenario): void =>
@@ -189,16 +222,16 @@ export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, 
       fail(error);
     }
   };
-  const check = async (id: string): Promise<void> => {
+  const check = async (ids: string[]): Promise<void> => {
     try {
-      onPerf?.(await api.checkScenario(id));
+      onPerf?.(await api.checkScenarios(ids));
     } catch (error) {
       fail(error);
     }
   };
-  const stopCheck = async (): Promise<void> => {
+  const stopCheck = async (id?: string): Promise<void> => {
     try {
-      onPerf?.(await api.stopScenarioCheck());
+      onPerf?.(await api.stopScenarioChecks(id));
     } catch (error) {
       fail(error);
       throw error;
@@ -255,79 +288,111 @@ export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, 
 
   return (
     <section className="scenarios">
-      <div className="row section-head" style={{ marginTop: 0 }}>
+      <div className="scn-top">
         <div>
           <h2>{t.title}</h2>
           <p className="hint">{t.intro}</p>
         </div>
+        <div className="spacer" />
+        <Menu label={t.more}>
+          <button onClick={exportMd} disabled={!items.length}><b>{t.exportMd}</b><span>{t.exportMdTitle}</span></button>
+          <button onClick={exportCsv} disabled={!items.length}><b>{t.exportCsv}</b><span>{t.exportCsvTitle}</span></button>
+          <button onClick={exportJson} disabled={!items.length}><b>{t.exportJson}</b><span>{t.exportJsonTitle}</span></button>
+          <button onClick={() => fileInput.current?.click()}><b>{t.importJson}</b><span>{t.importTitle}</span></button>
+        </Menu>
+        <input ref={fileInput} type="file" accept="application/json,.json" aria-label={t.importJson} hidden onChange={(e) => void importFile(e)} />
+        <button className="btn" onClick={() => setForm({ id: null, input: emptyScenario(module) })}><Icon name="plus" size={14} /> {t.newScenario}</button>
+        {checkable.length > 0 && (
+          <button className="btn primary" title={t.checkAllTitle} onClick={() => void check(checkable.map((s) => s.id))}>
+            <Icon name="gauge" size={14} /> {t.checkAll(checkable.length)} <span className="scn-about">{t.about(checkMinutes)}</span>
+          </button>
+        )}
       </div>
 
-      <div className={`card scn-review${status.due ? ' due' : ''}`}>
-        <div className="scn-review-text">
-          <h3>{t.review}</h3>
-          <p className="hint">{t.reviewHint}</p>
-          {status.last ? (
-            <p>
-              {t.lastReview(Math.max(0, Math.floor((now - status.last.at) / DAY_MS)), status.last.by)}{' '}
-              {status.dueAt !== null && status.daysLeft !== null && t.nextReview(formatDmy(new Date(status.dueAt).toISOString().slice(0, 10), lang), status.daysLeft)}
-            </p>
-          ) : (
-            <p>{t.never}</p>
-          )}
-          {status.due && <p className="scn-due"><Icon name="alert" size={14} /> {t.dueNow}</p>}
-          {status.last?.notes && <p className="hint">“{status.last.notes}”</p>}
+      {perf && items.length > 0 && (
+        <div className="scn-tiles" role="group" aria-label={t.results}>
+          {TILES.map((key) => {
+            const n = matching.filter((s) => status.get(s.id)?.status === key).length;
+            if (key === 'problem' && n === 0 && result !== key) return null;
+            return (
+              <button key={key} className={`scn-tile tone-${STATUS_LOOK[key].tone}${n === 0 ? ' zero' : ''}${result === key ? ' on' : ''}`} aria-pressed={result === key} onClick={() => setResult((r) => (r === key ? '' : key))}>
+                <span className="scn-tile-icon"><Icon name={STATUS_LOOK[key].icon} size={15} /></span>
+                <span className="scn-tile-n">{n}</span>
+                <span className="scn-tile-text"><b>{t.tile[key][0]}</b><span>{t.tile[key][1]}</span></span>
+              </button>
+            );
+          })}
         </div>
-        {reviewing ? (
+      )}
+
+      {perf && <PerfRound items={items} perf={perf} onStopAll={() => stopCheck()} />}
+
+      <div className="card scn-care">
+        <div className="scn-care-row">
+          <div className="scn-care-item">
+            <span className="scn-meter" aria-hidden><i style={{ width: `${items.length ? (scripted / items.length) * 100 : 0}%` }} /></span>
+            <p><b>{t.scripts(scripted, items.length)}</b>{criticalOpen > 0 && <span> · {t.criticalOpen(criticalOpen)}</span>}</p>
+            <button className="link" aria-expanded={showModules} onClick={() => setShowModules((v) => !v)}>{showModules ? t.hideModules : t.byModule}</button>
+          </div>
+          <div className={`scn-care-item${review.due ? ' due' : ''}`}>
+            <Icon name={review.due ? 'alert' : 'clock'} size={15} />
+            <p title={review.last?.notes || undefined}>
+              <b>{review.due ? t.dueNow : t.review}</b>{' '}
+              <span>
+                {review.last ? t.lastReview(Math.max(0, Math.floor((now - review.last.at) / DAY_MS)), review.last.by) : t.never}{' '}
+                {review.dueAt !== null && review.daysLeft !== null && t.nextReview(formatDmy(new Date(review.dueAt).toISOString().slice(0, 10), lang), review.daysLeft)}
+              </span>
+            </p>
+            {!reviewing && <button className={review.due ? 'btn small' : 'link'} onClick={() => setReviewing(true)}>{t.markReviewed}</button>}
+          </div>
+        </div>
+        {reviewing && (
           <div className="scn-review-form">
+            <p className="hint">{t.reviewHint}</p>
             <textarea rows={2} aria-label={t.reviewNotes} placeholder={t.reviewNotes} value={reviewNotes} onChange={(e) => setReviewNotes(e.target.value)} />
             <div className="btn-row">
-              <button className="btn" onClick={() => setReviewing(false)}>{t.cancel}</button>
-              <button className="btn primary" onClick={() => void saveReview()}><Icon name="check" size={14} /> {t.confirmReview}</button>
-            </div>
-          </div>
-        ) : (
-          <button className={`btn${status.due ? ' primary' : ''}`} onClick={() => setReviewing(true)}>
-            <Icon name="check" size={14} /> {t.markReviewed}
-          </button>
-        )}
-      </div>
-
-      <div className="card">
-        <div className="card-head">
-          <div>
-            <h3 className="title">{t.coverage}</h3>
-            <p className="hint" style={{ margin: '2px 0 0' }}>{t.coverageHint}</p>
-          </div>
-          <div className="spacer" />
-          <button className="btn small" onClick={() => { setModulesText(moduleNames.join('\n')); setEditingModules((v) => !v); }}>
-            <Icon name="edit" size={13} /> {t.editModules}
-          </button>
-        </div>
-        {editingModules && (
-          <div className="scn-modules-edit">
-            <p className="hint">{t.modulesHint}</p>
-            <textarea rows={8} aria-label={t.editModules} value={modulesText} onChange={(e) => setModulesText(e.target.value)} />
-            <div className="btn-row">
-              <button className="btn" onClick={() => setEditingModules(false)}>{t.cancel}</button>
-              <button className="btn primary" onClick={() => void saveModules()}>{t.saveModules}</button>
+              <button className="btn small" onClick={() => setReviewing(false)}>{t.cancel}</button>
+              <button className="btn primary small" onClick={() => void saveReview()}><Icon name="check" size={13} /> {t.confirmReview}</button>
             </div>
           </div>
         )}
-        <div className="scn-map">
-          {map.map((m) => (
-            <button
-              key={m.module}
-              className={`scn-mod ${m.state}${module.toLowerCase() === m.module.toLowerCase() ? ' on' : ''}`}
-              aria-pressed={module.toLowerCase() === m.module.toLowerCase()}
-              aria-label={[`${m.module}: ${t.moduleCount(m.scenarios, m.scripted)}`, m.criticalOpen > 0 ? t.criticalOpen(m.criticalOpen) : ''].filter(Boolean).join(', ')}
-              onClick={() => setModule((current) => (current.toLowerCase() === m.module.toLowerCase() ? '' : m.module))}
-            >
-              <b>{m.module}</b>
-              <span>{t.moduleCount(m.scenarios, m.scripted)}</span>
-              {m.criticalOpen > 0 && <span className="scn-mod-crit">{t.criticalOpen(m.criticalOpen)}</span>}
-            </button>
-          ))}
-        </div>
+        {showModules && (
+          <div className="scn-modules">
+            <div className="card-head">
+              <p className="hint">{t.coverageHint}</p>
+              <div className="spacer" />
+              <button className="btn small" onClick={() => { setModulesText(moduleNames.join('\n')); setEditingModules((v) => !v); }}><Icon name="edit" size={13} /> {t.editModules}</button>
+            </div>
+            {editingModules && (
+              <div className="scn-modules-edit">
+                <p className="hint">{t.modulesHint}</p>
+                <textarea rows={8} aria-label={t.editModules} value={modulesText} onChange={(e) => setModulesText(e.target.value)} />
+                <div className="btn-row">
+                  <button className="btn small" onClick={() => setEditingModules(false)}>{t.cancel}</button>
+                  <button className="btn primary small" onClick={() => void saveModules()}>{t.saveModules}</button>
+                </div>
+              </div>
+            )}
+            <div className="scn-map" role="group" aria-label={t.coverage}>
+              {map.map((m) => {
+                const on = module.toLowerCase() === m.module.toLowerCase();
+                return (
+                  <button
+                    key={m.module}
+                    className={`scn-mod ${m.state}${on ? ' on' : ''}`}
+                    aria-pressed={on}
+                    aria-label={[`${m.module}: ${t.moduleCount(m.scenarios, m.scripted)}`, m.criticalOpen > 0 ? t.criticalOpen(m.criticalOpen) : ''].filter(Boolean).join(', ')}
+                    onClick={() => setModule(on ? '' : m.module)}
+                  >
+                    <b>{m.module}</b>
+                    <span>{t.moduleCount(m.scenarios, m.scripted)}</span>
+                    {m.criticalOpen > 0 && <span className="scn-mod-crit">{t.criticalOpen(m.criticalOpen)}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="scn-toolbar">
@@ -335,104 +400,54 @@ export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, 
           <Icon name="search" />
           <input placeholder={t.search} aria-label={t.search} value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
-        <select aria-label="Priority" value={priority} onChange={(e) => setPriority(e.target.value as ScenarioPriority | '')}>
-          <option value="">{t.allPriorities}</option>
-          {SCENARIO_PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABEL[lang][p]}</option>)}
-        </select>
-        <select aria-label="Script" value={coverage} onChange={(e) => setCoverage(e.target.value as ScenarioCoverage | '')}>
-          <option value="">{t.allCoverage}</option>
-          {SCENARIO_COVERAGE.map((c) => <option key={c} value={c}>{COVERAGE_LABEL[lang][c]}</option>)}
-        </select>
-        <select aria-label="Module" value={module} onChange={(e) => setModule(e.target.value)}>
+        <select aria-label={t.module} value={module} onChange={(e) => setModule(e.target.value)}>
           <option value="">{t.allModules}</option>
           {moduleNames.map((m) => <option key={m} value={m}>{m}</option>)}
         </select>
+        <select aria-label={t.priority} value={priority} onChange={(e) => setPriority(e.target.value as ScenarioPriority | '')}>
+          <option value="">{t.allPriorities}</option>
+          {SCENARIO_PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABEL[lang][p]}</option>)}
+        </select>
+        {filtered && <button className="link" onClick={() => { setQuery(''); setPriority(''); setModule(''); setResult(''); }}>{t.clear}</button>}
         <div className="spacer" />
-        <button className="btn small" onClick={exportMd} title={t.exportMdTitle} disabled={!scenarios.items.length}><Icon name="download" size={13} /> {t.exportMd}</button>
-        <button className="btn small" onClick={exportCsv} title={t.exportCsvTitle} disabled={!scenarios.items.length}><Icon name="download" size={13} /> {t.exportCsv}</button>
-        <button className="btn small" onClick={exportJson} title={t.exportJsonTitle} disabled={!scenarios.items.length}><Icon name="download" size={13} /> {t.exportJson}</button>
-        <button className="btn small" onClick={() => fileInput.current?.click()} title={t.importTitle}><Icon name="up" size={13} /> {t.importJson}</button>
-        <input ref={fileInput} type="file" accept="application/json,.json" hidden onChange={(e) => void importFile(e)} />
-        <button className="btn primary small" onClick={() => setForm({ id: null, input: emptyScenario(module) })}>
-          <Icon name="plus" size={13} /> {t.newScenario}
-        </button>
+        <span className="hint" role="status">{t.count(list.length, items.length)}</span>
       </div>
-      <p className="hint scn-count">{t.count(list.length, scenarios.items.length)}</p>
       {untranslated > 0 && translating > 0 && (
         <p className="rep-translating hint">
           <span className="spinner" /> {t.translating(untranslated)}
         </p>
       )}
 
-      {scenarios.items.length === 0 ? (
+      {items.length === 0 ? (
         <div className="card empty-state"><p>{t.empty}</p></div>
       ) : list.length === 0 ? (
         <div className="empty-msg">{t.noMatch}</div>
       ) : (
-        <div className="scn-list">
-          {list.map((s) => {
-            const expanded = open.has(s.id);
-            return (
-              <article key={s.id} className={`card scn${expanded ? ' open' : ''}`}>
-                <button className="scn-head" aria-expanded={expanded} onClick={() => toggle(s.id)} title={expanded ? t.hideDetails : t.showDetails}>
-                  <span className={`chip tone-${PRIORITY_TONE[s.priority]}`}>{PRIORITY_LABEL[lang][s.priority]}</span>
-                  <span className="scn-title">
-                    <b>{s.title}</b>
-                    <span className="hint">{s.module} · {KIND_LABEL[lang][s.kind]} · {s.requests.length} API{s.sla ? ` · ${s.sla}` : ''}</span>
-                  </span>
-                  <span className={`chip tone-${COVERAGE_TONE[s.coverage]}`}>{COVERAGE_LABEL[lang][s.coverage]}</span>
-                  <Icon name={expanded ? 'up' : 'down'} size={16} />
-                </button>
-                {expanded && (
-                  <div className="scn-body">
-                    {s.goal && <p><b>{t.goal}:</b> {s.goal}</p>}
-                    {s.preconditions && <p><b>{t.preconditions}:</b> {s.preconditions}</p>}
-                    {s.steps.length > 0 && (
-                      <>
-                        <h4>{t.steps}</h4>
-                        <ol>{s.steps.map((step, i) => <li key={i}>{step}</li>)}</ol>
-                      </>
-                    )}
-                    {s.requests.length > 0 && (
-                      <>
-                        <h4>{t.requests}</h4>
-                        <div className="tablewrap">
-                          <table className="scn-req">
-                            <thead><tr><th>{t.method}</th><th>{t.path}</th><th>{t.baseline}</th><th>{t.notes}</th></tr></thead>
-                            <tbody>
-                              {s.requests.map((r, i) => (
-                                <tr key={i} className={r.captured ? '' : 'pending'}>
-                                  <td><code className={`http ${r.method.toLowerCase()}`}>{r.method}</code></td>
-                                  <td><code>{r.path}</code>{!r.captured && <span className="chip tone-warn">{t.toCapture}</span>}</td>
-                                  <td>{[r.baselineMs !== null ? `${r.baselineMs} ms` : '', r.sizeKb !== null ? `${r.sizeKb} KB` : ''].filter(Boolean).join(' · ') || '—'}</td>
-                                  <td>{r.notes || '—'}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </>
-                    )}
-                    <dl className="scn-meta">
-                      {s.testData && <><dt>{t.testData}</dt><dd>{s.testData}</dd></>}
-                      {s.load && <><dt>{t.load}</dt><dd>{s.load}</dd></>}
-                      {s.sla && <><dt>SLA</dt><dd>{s.sla}</dd></>}
-                      {s.script && <><dt>{t.script}</dt><dd>{s.script}</dd></>}
-                      {s.notes && <><dt>{t.notes}</dt><dd>{s.notes}</dd></>}
-                    </dl>
-                    {perf && <PerfCheckPanel scenario={s} perf={perf} onCheck={() => void check(s.id)} onStop={stopCheck} />}
-                    <div className="btn-row">
-                      <button className="btn small" onClick={() => setForm({ id: s.id, input: toInput(s) })}><Icon name="edit" size={13} /> {t.edit}</button>
-                      <button className={`btn small${armed === s.id ? ' danger' : ''}`} onClick={() => void remove(s)}>
-                        <Icon name="trash" size={13} /> {armed === s.id ? t.confirm : t.remove}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </article>
-            );
-          })}
-        </div>
+        SCENARIO_PRIORITIES.map((p) => {
+          const group = list.filter((s) => s.priority === p);
+          if (group.length === 0) return null;
+          return (
+            <section key={p} className="scn-group">
+              <h3>{t.group[p]} <span>{group.length}</span></h3>
+              <div className="card scn-list">
+                {group.map((s) => (
+                  <ScenarioRow
+                    key={s.id}
+                    scenario={s}
+                    perf={perf}
+                    open={open.has(s.id)}
+                    armed={armed === s.id}
+                    onToggle={() => toggle(s.id)}
+                    onCheck={() => void check([s.id])}
+                    onStop={() => stopCheck(s.id)}
+                    onEdit={() => setForm({ id: s.id, input: toInput(s) })}
+                    onRemove={() => void remove(s)}
+                  />
+                ))}
+              </div>
+            </section>
+          );
+        })
       )}
 
       {form && (

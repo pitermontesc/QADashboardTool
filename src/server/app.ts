@@ -9,6 +9,7 @@ import { addDays, toYmd } from '../shared/dates.js';
 import { LANGUAGES } from '../shared/types.js';
 import type { Automation, AutomationDetails, AutomationKind, JiraStep, Lang, PerfState, QueueItem, ReleaseInfo, Scenario, TeamMember, TeamState, TeamView, UpdateState } from '../shared/types.js';
 import { perfPlan, scenarioText, translationFits } from '../shared/scenarios.js';
+import { stopsRound } from '../shared/perf.js';
 import { runPerfCheck, type PerfChecker, type PerfHandle } from './perfCheck.js';
 import { SKILL_KINDS, checkSkill, launchBlocker, probeSetup, profileFacts, readyFacts, setupState, skillOf, type SetupFacts, type SetupProbe, type SkillRename } from './setup.js';
 import { assignIssue, createIssue, fetchAssignee, fetchJiraMyself, fetchJiraTickets, fetchSprints, fetchTcsCreated, isLinkedTo, linkIssues, postJiraComment, searchJiraUsers, setDescription, transitionIssue } from './jira.js';
@@ -29,7 +30,7 @@ import { claimFor, teamClaims } from '../shared/claims.js';
 import { VERDICTS_BY_KIND, automationTitle, handOffTcItems, jiraInstruction, reportInstruction, runForAutomation, type JiraLaunch } from './automation.js';
 import {
   automationResultSchema, backupSchema, type AutomationResult, jiraConfigSchema, reportBugsEditSchema, reportTranslationSchema, runInputSchema, settingsSchema,
-  scenarioImportSchema, scenarioInputSchema, scenarioModulesSchema, scenarioReviewSchema, scenarioTextSchema,
+  scenarioImportSchema, scenarioInputSchema, scenarioModulesSchema, scenarioChecksSchema, scenarioReviewSchema, scenarioTextSchema,
 } from './schemas.js';
 import { REPORT_SPANS, buildWorkReport, isEmptyReport, periodFileName, periodName, reportPeriod, sprintPeriod, workReportHtml, workReportText, type ReportPeriod, type WorkReport } from '../shared/workReport.js';
 import { listSavedReports, saveFinishedReports, unsavedPeriods } from './workReports.js';
@@ -501,46 +502,95 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   // ── 1-user check of a scenario's performance script ────────────────────────────────────────
   const checkPlan: PerfChecker = options.perfCheck ?? (options.launchClaude ? () => ({ done: Promise.resolve({ problem: 'no-folder' }), stop: () => undefined }) : runPerfCheck);
   let perfRunning: { scenarioId: string; startedAt: number; handle: PerfHandle; stopped: boolean } | null = null;
-  let perfProblem: PerfState['problem'] = null;
+  let perfWaiting: string[] = [];
+  let perfRound: PerfState['round'] = null;
+  let perfProblems: PerfState['problems'] = {};
   const perfState = (): PerfState => ({
     running: perfRunning && { scenarioId: perfRunning.scenarioId, startedAt: perfRunning.startedAt },
-    problem: perfProblem,
+    waiting: perfWaiting,
+    round: perfRound,
+    problems: perfProblems,
     checks: store.getState().perf.checks,
   });
+  const planOf = (id: string): string | null => {
+    const scenario = store.getState().scenarios.items.find((s) => s.id === id);
+    return scenario ? perfPlan(scenario) : null;
+  };
 
-  api.post('/scenarios/:id/check', (req, res) => {
-    const scenario = store.getState().scenarios.items.find((s) => s.id === String(req.params.id));
-    if (!scenario) throw new HttpError(404, 'That scenario no longer exists');
-    const plan = perfPlan(scenario);
-    if (!plan) throw new HttpError(400, 'Only a read scenario with its JMeter script in performance/ can be checked');
-    // One at a time: two would share the test user and spoil each other's times.
-    if (perfRunning) throw new HttpError(409, 'Another scenario is being checked: wait for it or stop it');
-    const run = { scenarioId: scenario.id, startedAt: Date.now(), handle: checkPlan(plan), stopped: false };
+  /** Starts the next one waiting. One at a time: two would share the test user and spoil each other's times. */
+  const nextCheck = (): void => {
+    if (perfRunning) return;
+    const id = perfWaiting[0];
+    if (id === undefined) return;
+    perfWaiting = perfWaiting.slice(1);
+    const plan = planOf(id);
+    // Deleted or changed while it waited.
+    if (!plan) {
+      leaveRound([id]);
+      return nextCheck();
+    }
+    const run = { scenarioId: id, startedAt: Date.now(), handle: checkPlan(plan), stopped: false };
     perfRunning = run;
-    perfProblem = null;
-    log.info('perf.start', { plan });
+    log.info('perf.start', { plan, waiting: perfWaiting.length });
     void run.handle.done
       .catch(() => ({ problem: 'failed' as const }))
       .then((outcome) => {
         perfRunning = null;
         const finishedAt = Date.now();
         const seconds = Math.round((finishedAt - run.startedAt) / 1000);
-        if (run.stopped) return log.info('perf.stopped', { plan, seconds });
-        if ('problem' in outcome) {
-          perfProblem = { scenarioId: scenario.id, code: outcome.problem };
-          return log.warn('perf.not-run', { plan, seconds, problem: outcome.problem });
+        if (run.stopped) {
+          // Asked for again while it was stopping: it stays, with its new turn.
+          if (!perfWaiting.includes(id)) leaveRound([id]);
+          log.info('perf.stopped', { plan, seconds });
+        } else if ('problem' in outcome) {
+          perfProblems = { ...perfProblems, [id]: outcome.problem };
+          if (stopsRound(outcome.problem)) leaveRound(perfWaiting);
+          log.warn('perf.not-run', { plan, seconds, problem: outcome.problem });
+        } else {
+          store.savePerfCheck(id, { plan, startedAt: run.startedAt, finishedAt, ok: outcome.ok, calls: outcome.calls });
+          log.info('perf.end', { plan, seconds, ok: outcome.ok, calls: outcome.calls.length, failing: outcome.calls.filter((c) => c.failed > 0).length });
         }
-        store.savePerfCheck(scenario.id, { plan, startedAt: run.startedAt, finishedAt, ok: outcome.ok, calls: outcome.calls });
-        log.info('perf.end', { plan, seconds, ok: outcome.ok, calls: outcome.calls.length, failing: outcome.calls.filter((c) => c.failed > 0).length });
+        nextCheck();
       });
+  };
+  const leaveRound = (ids: readonly string[]): void => {
+    perfWaiting = perfWaiting.filter((x) => !ids.includes(x));
+    if (perfRound) perfRound = { ...perfRound, ids: perfRound.ids.filter((x) => !ids.includes(x)) };
+  };
+  const stopRunning = (): void => {
+    if (!perfRunning || perfRunning.stopped) return;
+    perfRunning.stopped = true;
+    perfRunning.handle.stop();
+  };
+
+  api.post('/scenario-checks', (req, res) => {
+    const ids = [...new Set(scenarioChecksSchema.parse(req.body).ids)];
+    const known = new Set(store.getState().scenarios.items.map((s) => s.id));
+    if (ids.some((id) => !known.has(id))) throw new HttpError(404, 'That scenario no longer exists');
+    if (ids.some((id) => planOf(id) === null)) throw new HttpError(400, 'Only a read scenario with its JMeter script in performance/ can be checked');
+    if (!perfRunning) {
+      perfRound = { startedAt: Date.now(), ids: [] };
+      perfProblems = {};
+    }
+    const added = ids.filter((id) => !perfWaiting.includes(id) && (perfRunning?.scenarioId !== id || perfRunning.stopped));
+    perfRound = { startedAt: perfRound?.startedAt ?? Date.now(), ids: [...(perfRound?.ids ?? []).filter((id) => !added.includes(id)), ...added] };
+    perfProblems = Object.fromEntries(Object.entries(perfProblems).filter(([id]) => !added.includes(id)));
+    perfWaiting = [...perfWaiting, ...added];
+    nextCheck();
     res.status(202).json(perfState());
   });
 
-  api.delete('/scenario-check', (_req, res) => {
-    if (perfRunning) {
-      perfRunning.stopped = true;
-      perfRunning.handle.stop();
-    }
+  /** Stops one check, or takes it out of the line; the others go on. */
+  api.delete('/scenario-checks/:id', (req, res) => {
+    const id = String(req.params.id);
+    if (perfWaiting.includes(id)) leaveRound([id]);
+    else if (perfRunning?.scenarioId === id) stopRunning();
+    res.json(perfState());
+  });
+
+  api.delete('/scenario-checks', (_req, res) => {
+    leaveRound(perfWaiting);
+    stopRunning();
     res.json(perfState());
   });
 

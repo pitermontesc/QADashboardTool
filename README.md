@@ -173,8 +173,9 @@ Without access the folder stays empty and the app works the same: it neither bui
 | PUT / DELETE | `/api/runs/:id` | Edits or deletes a run |
 | POST | `/api/scenarios` | Creates a critical scenario of the app under test (module, priority, steps, API calls, load, SLA, script coverage) |
 | PUT / DELETE | `/api/scenarios/:id` | Edits or deletes a scenario |
-| POST | `/api/scenarios/:id/check` | Runs the scenario's JMeter script with 1 user (read scenarios only, one at a time) and answers at once; the result arrives in the state |
-| DELETE | `/api/scenario-check` | Stops the 1-user check in progress |
+| POST | `/api/scenario-checks` | `{ids}`: runs each scenario's JMeter script with 1 user, one after another (read scenarios with a script only), and answers at once; the results arrive in the state. A scenario already running or waiting is not added twice |
+| DELETE | `/api/scenario-checks/:id` | Stops the check of that scenario, or takes it out of the line; the rest go on |
+| DELETE | `/api/scenario-checks` | Stops the check in progress and empties the line |
 | PUT | `/api/scenario-modules` | Saves the modules the scenarios must cover (the coverage map) |
 | POST | `/api/scenario-reviews` | Records the two-weekly review of the scenarios, with optional notes |
 | POST | `/api/scenario-import` | Imports a scenario catalog: `merge` updates by module and title and adds the rest, `replace` drops the others |

@@ -6,8 +6,9 @@ import { LangProvider } from '../src/client/i18n';
 import type { Lang, PerfCall, PerfState, Scenario } from '../src/shared/types';
 
 /**
- * Contract (v1.35.0, UI): only a read scenario with its script in `performance/` offers the 1-user check.
- * The result shows failing calls first, then the slowest, and marks those over 2 s; a result of another
+ * Contract (v1.36.0, UI): only a read scenario with its script in `performance/` offers the 1-user check.
+ * The result says first whether the calls answer, then shows the failing ones, then the slowest, and marks
+ * those over the limit of the scenario's SLA (2 s if it names none) and the ones much slower than the baseline; a result of another
  * script is not shown; a check that could not run says how to fix it, in the app's language.
  */
 const scenario = (extra: Partial<Scenario> = {}): Scenario => ({
@@ -15,7 +16,7 @@ const scenario = (extra: Partial<Scenario> = {}): Scenario => ({
   steps: [], requests: [], testData: '', load: '', sla: '', coverage: 'scripted', script: 'performance/parts/part-list.jmx', notes: '', ...extra,
 });
 const call = (name: string, extra: Partial<PerfCall> = {}): PerfCall => ({ name, times: 8, failed: 0, medianMs: 150, maxMs: 200, referenceMs: 160, kb: 2, why: '', ...extra });
-const idle: PerfState = { running: null, problem: null, checks: {} };
+const idle: PerfState = { running: null, waiting: [], round: null, problems: {}, checks: {} };
 const withCalls = (calls: PerfCall[], plan = 'part-list'): PerfState => ({ ...idle, checks: { s1: { plan, startedAt: 1, finishedAt: 2, ok: calls.every((c) => !c.failed), calls } } });
 
 function show(perf: PerfState, s = scenario(), lang: Lang = 'en') {
@@ -65,21 +66,39 @@ describe('1-user check (UI)', () => {
     expect(screen.getByRole('button', { name: 'Check with 1 user' })).toBeTruthy();
   });
 
-  it('can be stopped while it runs, and waits while another scenario is checked', async () => {
+  it('takes the limit from the SLA of the scenario, and tells a real change from noise', () => {
+    const perf = withCalls([call('GET /report', { medianMs: 3000, maxMs: 4200, referenceMs: 1000 }), call('GET /same', { medianMs: 170 }), call('GET /new', { referenceMs: null })]);
+    show(perf, scenario({ sla: 'Proposal: p95 < 5 s per report, 0 % errors' }));
+    expect(screen.getByText('all in under 5 s')).toBeTruthy();
+    expect(rows()[0]).toContain('200% slower');
+    expect(rows()[0]).not.toContain('Slow');
+    expect(rows()[1]).toContain('Similar');
+    cleanup();
+    show(perf);
+    expect(screen.getByText('1 went over 2 s')).toBeTruthy();
+  });
+
+  it('can be stopped while it runs and taken out of the line while it waits; another one running does not block it', async () => {
     const { onStop } = show({ ...idle, running: { scenarioId: 's1', startedAt: Date.now() } });
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(onStop).toHaveBeenCalledOnce();
     expect(await screen.findByText('Stopping…')).toBeTruthy();
     cleanup();
-    show({ ...idle, running: { scenarioId: 'other', startedAt: Date.now() } });
-    expect((screen.getByRole('button', { name: 'Check with 1 user' }) as HTMLButtonElement).disabled).toBe(true);
+    const other = { ...idle, running: { scenarioId: 'other', startedAt: Date.now() } };
+    const waiting = show({ ...other, waiting: ['s1'] });
+    fireEvent.click(screen.getByRole('button', { name: 'Take out of the line' }));
+    expect(waiting.onStop).toHaveBeenCalledOnce();
+    cleanup();
+    const { onCheck } = show(other);
+    fireEvent.click(screen.getByRole('button', { name: 'Check with 1 user' }));
+    expect(onCheck).toHaveBeenCalledOnce();
   });
 
   it('says why it could not run, in the language of the app', () => {
-    show({ ...idle, problem: { scenarioId: 's1', code: 'no-users' } }, scenario(), 'es');
+    show({ ...idle, problems: { s1: 'no-users' } }, scenario(), 'es');
     expect(screen.getByRole('alert').textContent).toContain('Falta el usuario de prueba');
     cleanup();
-    show({ ...idle, problem: { scenarioId: 'other', code: 'no-users' } });
+    show({ ...idle, problems: { other: 'no-users' } });
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });

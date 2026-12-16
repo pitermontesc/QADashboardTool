@@ -99,6 +99,7 @@ export const scenarioTextSchema = z.object({
 });
 
 export const scenarioModulesSchema = z.object({ modules: z.array(z.string().trim().max(80)).max(200) });
+export const scenarioChecksSchema = z.object({ ids: z.array(z.string().min(1).max(100)).min(1).max(200) });
 export const scenarioReviewSchema = z.object({ notes: text(2000) });
 export const scenarioImportSchema = z.object({
   items: z.array(scenarioInputSchema).max(1000),

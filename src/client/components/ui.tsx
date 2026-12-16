@@ -190,3 +190,33 @@ export function useModalDialog() {
 }
 
 export { Icon };
+
+/** A button with a list of secondary actions. It closes on a choice, outside it and with Escape. */
+export function Menu({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent): void => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [open]);
+  return (
+    <div className="menu" ref={box}>
+      <button ref={button} className="btn" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{label} <Icon name="chevron" size={13} /></button>
+      {open && <div className="menu-list" onClick={() => setOpen(false)}>{children}</div>}
+    </div>
+  );
+}

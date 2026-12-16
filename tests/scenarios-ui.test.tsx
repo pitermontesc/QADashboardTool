@@ -4,12 +4,13 @@ import { useState } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ScenariosView } from '../src/client/components/ScenariosView';
 import { LangProvider } from '../src/client/i18n';
-import type { ScenarioInput, ScenariosState } from '../src/shared/types';
+import type { PerfCall, PerfState, Scenario, ScenarioInput, ScenariosState } from '../src/shared/types';
 import { startServer } from './helpers';
 
 /**
- * Contract (v1.30.0, UI): the Scenarios view shows the coverage map (modules without scenarios
- * included), filters the list by a module, opens a scenario to its steps and API calls, records the
+ * Contract (v1.30.0, UI; v1.36.0 puts the results first and the coverage map behind «See by module»):
+ * the Scenarios view shows the coverage map on request (modules without scenarios included), filters the
+ * list by a module, opens a scenario to its steps and API calls, records the
  * two-weekly review and asks a second click before deleting.
  */
 const input = (module: string, title: string, extra: Partial<ScenarioInput> = {}): ScenarioInput => ({
@@ -44,6 +45,7 @@ describe('Scenarios view (UI)', () => {
 
   it('shows the coverage map, filters by module and opens a scenario', async () => {
     await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Ver por módulo' }));
     expect(screen.getByRole('button', { name: 'Reports: Sin escenarios' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Parts: 1 escenario · 1 con script' })).toBeTruthy();
     expect(screen.getByText('2 escenarios')).toBeTruthy();
@@ -91,5 +93,61 @@ describe('Scenarios view (UI)', () => {
     expect(screen.queryByText('Abrir una orden')).toBeNull();
     expect(screen.getByText('Buscar una orden')).toBeTruthy();
     expect(screen.getByText(/Translating 1 scenario into English with Claude/)).toBeTruthy();
+  });
+
+  describe('1-user checks (v1.36.0)', () => {
+    const call = (extra: Partial<PerfCall> = {}): PerfCall => ({ name: 'GET /api/parts/', times: 8, failed: 0, medianMs: 150, maxMs: 200, referenceMs: 160, kb: 2, why: '', ...extra });
+    const item = (id: string, title: string, extra: Partial<Scenario> = {}): Scenario => ({
+      ...input('Parts', title), id, createdAt: 1, updatedAt: 1, lang: 'en', translations: {}, coverage: 'scripted', script: `performance/parts/${id}.jmx`, ...extra,
+    });
+    const items = [item('good', 'Open the parts'), item('broken', 'Open a part'), item('new', 'Search parts'), item('writes', 'Create a part', { kind: 'write' })];
+    const result = (plan: string, c: PerfCall) => ({ plan, startedAt: 1, finishedAt: 2, ok: !c.failed, calls: [c] });
+    const perf: PerfState = { running: null, waiting: [], round: null, problems: {}, checks: { good: result('good', call()), broken: result('broken', call({ failed: 8, why: '500' })) } };
+    const showChecks = (state: PerfState) => {
+      const asked: { method: string; path: string; body: unknown }[] = [];
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+        asked.push({ method: init?.method ?? 'GET', path: url, body: init?.body ? JSON.parse(String(init.body)) : null });
+        return new Response(JSON.stringify(state), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      });
+      render(<LangProvider value="en"><ScenariosView scenarios={{ modules: ['Parts'], reviews: [], items }} translating={0} perf={state} onChange={() => undefined} onPerf={() => undefined} onNotice={() => undefined} onError={() => undefined} /></LangProvider>);
+      return asked;
+    };
+    const titles = () => screen.getAllByRole('article').map((a) => a.querySelector('b')?.textContent);
+
+    it('counts the scenarios by result, and a tile shows only its own', () => {
+      showChecks(perf);
+      const tiles = within(screen.getByRole('group', { name: 'How the scenarios answer' }));
+      expect(tiles.getAllByRole('button').map((b) => b.textContent)).toEqual(['1FailingSome call fails', '0SlowOver their limit', '1Answer wellEverything in time', '1Not checkedReady to check', '1Not checkableNo script, or they write']);
+      fireEvent.click(tiles.getByRole('button', { name: /Failing/ }));
+      expect(titles()).toEqual(['Open a part']);
+      fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+      expect(titles()).toHaveLength(4);
+    });
+
+    it('checks every scenario in the list that can be checked, or one from its row', async () => {
+      const asked = showChecks(perf);
+      fireEvent.click(screen.getByRole('button', { name: /^Check all 3/ }));
+      await waitFor(() => expect(asked).toHaveLength(1));
+      expect(asked[0]).toMatchObject({ method: 'POST', path: '/api/scenario-checks' });
+      expect([...(asked[0]!.body as { ids: string[] }).ids].sort()).toEqual(['broken', 'good', 'new']);
+      fireEvent.click(screen.getByRole('button', { name: 'Check: Open a part' }));
+      await waitFor(() => expect(asked).toHaveLength(2));
+      expect(asked[1]!.body).toEqual({ ids: ['broken'] });
+      expect(screen.queryByRole('button', { name: 'Check: Create a part' })).toBeNull();
+    });
+
+    it('a scenario that cannot be checked says why when it is opened', () => {
+      showChecks(perf);
+      fireEvent.click(screen.getByText('Create a part'));
+      expect(screen.getByText('This flow creates or changes data, so it is not checked from the app.')).toBeTruthy();
+    });
+
+    it('shows how far the round is and stops all of it, or takes one out of the line', async () => {
+      const asked = showChecks({ ...perf, running: { scenarioId: 'broken', startedAt: Date.now() }, waiting: ['new'], round: { startedAt: Date.now(), ids: ['good', 'broken', 'new'] } });
+      expect(screen.getByText('Checking 2 of 3: Open a part')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Take out of the line: Search parts' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Stop all' }));
+      await waitFor(() => expect(asked.map((a) => `${a.method} ${a.path}`)).toEqual(['DELETE /api/scenario-checks/new', 'DELETE /api/scenario-checks']));
+    });
   });
 });

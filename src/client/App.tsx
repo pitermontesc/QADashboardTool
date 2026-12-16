@@ -24,6 +24,7 @@ import { RunsView } from './components/RunsView';
 import { SettingsView } from './components/SettingsView';
 import { TeamView } from './components/TeamView';
 import { ScenariosView } from './components/ScenariosView';
+import { perfSummary, type PerfStatus } from '../shared/perf';
 import { reviewStatus, scenarioIn } from '../shared/scenarios';
 import { Icon, type IconName } from './components/icons';
 import { RavnLogo } from './components/RavnLogo';
@@ -69,7 +70,9 @@ const TEXT = {
     skipped: (what: string) => `${what} salió de la cola`,
     lanePaused: (site: string) => `Cola de ${site} en pausa`,
     batchDone: 'Cola terminada',
-    perfDone: (bad: number, n: number) => (bad ? `la comprobación encontró ${bad} de ${n} llamadas con fallos` : 'comprobación terminada, todas las llamadas responden'),
+    perfDone: (bad: number, slow: number, n: number) => (bad ? `${bad} de ${n} llamadas fallan` : slow ? `responde, con ${slow} ${slow === 1 ? 'llamada lenta' : 'llamadas lentas'}` : 'todas las llamadas responden a tiempo'),
+    perfRound: 'Escenarios comprobados',
+    perfRoundDone: (ok: number, slow: number, bad: number, not: number) => [`${ok} ${ok === 1 ? 'responde' : 'responden'} bien`, slow ? `${slow} ${slow === 1 ? 'lento' : 'lentos'}` : '', bad ? `${bad} con fallos` : '', not ? `${not} sin resultado` : ''].filter(Boolean).join(' · '),
     perfNotRun: 'no se pudo comprobar',
     updateBadge: (v: string) => `Versión ${v} disponible`, updateBadgeTitle: 'Ver cómo actualizar',
     resultSaved: 'Resultado guardado en el dashboard',
@@ -106,7 +109,9 @@ const TEXT = {
     skipped: (what: string) => `${what} left the queue`,
     lanePaused: (site: string) => `${site} queue paused`,
     batchDone: 'Queue finished',
-    perfDone: (bad: number, n: number) => (bad ? `the check found ${bad} of ${n} calls failing` : 'check finished, all calls answer'),
+    perfDone: (bad: number, slow: number, n: number) => (bad ? `${bad} of ${n} calls ${bad === 1 ? 'fails' : 'fail'}` : slow ? `answers, with ${slow} slow ${slow === 1 ? 'call' : 'calls'}` : 'every call answers in time'),
+    perfRound: 'Scenarios checked',
+    perfRoundDone: (ok: number, slow: number, bad: number, not: number) => [`${ok} ${ok === 1 ? 'answers' : 'answer'} well`, slow ? `${slow} slow` : '', bad ? `${bad} failing` : '', not ? `${not} without a result` : ''].filter(Boolean).join(' · '),
     perfNotRun: 'it could not be checked',
     updateBadge: (v: string) => `Version ${v} available`, updateBadgeTitle: 'See how to update',
     resultSaved: 'Result saved to the dashboard',
@@ -171,6 +176,8 @@ export function App() {
   /** A teammate's report opened from the team view (read only). */
   const [teamReport, setTeamReport] = useState<{ automation: Automation; member: TeamMember } | null>(null);
   const [tab, setTab] = useState<Tab>('dash');
+  /** The scenario a notice opened; `at` makes each click count. */
+  const [scenarioFocus, setScenarioFocus] = useState<{ id?: string; at: number }>({ at: 0 });
   const [form, setForm] = useState<FormState | null>(null);
   const [jiraLoading, setJiraLoading] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -256,14 +263,21 @@ export function App() {
     const queueBefore = state?.queue;
     setState((s) => (s ? { ...s, runs: next.runs, automations: next.automations, queue: next.queue, translating: next.translating, scenarios: next.scenarios, perf: next.perf, setup: next.setup ?? s.setup, update: next.update ?? s.update } : s));
     const current = state?.settings.language ?? 'es';
-    // A 1-user check that ended: how it went (stopping it says nothing).
-    const checked = state?.perf?.running;
-    if (checked && !next.perf?.running) {
-      const result = next.perf?.checks[checked.scenarioId];
-      const scenario = next.scenarios.items.find((x) => x.id === checked.scenarioId);
-      const title = scenario ? scenarioIn(scenario, current).scenario.title : '';
-      if (next.perf?.problem) announce(title, TEXT[current].perfNotRun);
-      else if (result && result.startedAt === checked.startedAt) announce(title, TEXT[current].perfDone(result.calls.filter((c) => c.failed > 0).length, result.calls.length));
+    // A round of 1-user checks that ended: how it went (one that was stopped says nothing).
+    const round = next.perf?.round;
+    if (state?.perf?.running && next.perf && !next.perf.running && round && round.ids.length > 0) {
+      const checked = round.ids.flatMap((id) => next.scenarios.items.filter((s) => s.id === id));
+      const results = checked.map((s) => ({ scenario: s, ...perfSummary(scenarioIn(s, current).scenario, next.perf) }));
+      const single = results.length === 1 ? results[0] : undefined;
+      const count = (s: PerfStatus): number => results.filter((r) => r.status === s).length;
+      const show = (id?: string) => (): void => {
+        window.focus();
+        setScenarioFocus({ id, at: Date.now() });
+        setTab('scenarios');
+      };
+      if (single?.problem) announce(scenarioIn(single.scenario, current).scenario.title, TEXT[current].perfNotRun, show(single.scenario.id));
+      else if (single?.check) announce(scenarioIn(single.scenario, current).scenario.title, TEXT[current].perfDone(single.failing, single.slow, single.check.calls.length), show(single.scenario.id));
+      else if (results.length > 1) announce(TEXT[current].perfRound, TEXT[current].perfRoundDone(count('ok'), count('slow'), count('fail'), count('problem')), show());
     }
     for (const a of next.automations) {
       if (a.finishedAt !== null && before.get(a.id)?.finishedAt === null) {
@@ -788,6 +802,9 @@ export function App() {
           <ScenariosView
             scenarios={state.scenarios}
             translating={state.translating}
+            key={scenarioFocus.at}
+            focusId={scenarioFocus.id}
+            onFocused={() => setScenarioFocus((f) => ({ at: f.at }))}
             perf={state.perf}
             onChange={(scenarios) => setState((s) => (s ? { ...s, scenarios } : s))}
             onPerf={(perf) => patch({ perf })}

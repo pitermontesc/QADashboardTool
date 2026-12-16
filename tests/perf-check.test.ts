@@ -8,9 +8,11 @@ import type { PerfCall, ScenarioInput } from '../src/shared/types';
 import { startServer } from './helpers';
 
 /**
- * Contract (v1.35.0): a read scenario with its JMeter script in `performance/` can be checked with 1 user
- * from the app, one at a time. The last result of each scenario is kept; a check that could not run says
- * why and leaves that result alone; a stopped one leaves nothing. A scenario that writes is never run.
+ * Contract (v1.36.0): read scenarios with their JMeter script in `performance/` can be checked with 1 user
+ * from the app, one or several at once; they run one at a time and the rest wait in line. The last result of
+ * each scenario is kept; a check that could not run says why and leaves that result alone; a stopped one
+ * leaves nothing. A problem that every other check would hit too (test user, JMeter, environment) ends the
+ * round; one of a single script does not. A scenario that writes is never run.
  */
 const scenario = (extra: Partial<ScenarioInput> = {}): ScenarioInput => ({
   module: 'Parts', title: 'Open the part list', priority: 'critical', kind: 'read', goal: '', preconditions: '', steps: [], requests: [],
@@ -48,72 +50,111 @@ describe('1-user check (API)', () => {
   const add = async (extra: Partial<ScenarioInput> = {}): Promise<string> => (await srv.call('POST', '/api/scenarios', scenario(extra))).body.id;
   const perf = async () => (await srv.call('GET', '/api/state')).body.perf;
   const ended = () => vi.waitFor(async () => expect((await perf()).running).toBeNull());
+  const check = (...ids: string[]) => srv.call('POST', '/api/scenario-checks', { ids });
+  const good: PerfOutcome = { ok: true, calls: [call('GET /api/parts/')] };
+  /** Three scenarios, each with its own plan: plan-0, plan-1 and plan-2. */
+  const addThree = async () => [await add({ title: 'S0', script: 'performance/x/plan-0.jmx' }), await add({ title: 'S1', script: 'performance/x/plan-1.jmx' }), await add({ title: 'S2', script: 'performance/x/plan-2.jmx' })] as const;
+  const hasStarted = (...plans: string[]) => vi.waitFor(() => expect(started).toEqual(plans));
 
   it('runs the script and keeps its result, also after the scenario is edited and in the data file', async () => {
     const id = await add();
-    const res = await srv.call('POST', `/api/scenarios/${id}/check`, {});
+    const res = await check(id);
     expect(res.status).toBe(202);
     expect(res.body.running.scenarioId).toBe(id);
     expect(started).toEqual(['part-list']);
-    finish({ ok: true, calls: [call('GET /api/parts/')] });
+    finish(good);
     await ended();
     await srv.call('PUT', `/api/scenarios/${id}`, scenario({ title: 'Open Parts' }));
-    const check = (await perf()).checks[id];
-    expect(check).toMatchObject({ plan: 'part-list', ok: true, calls: [call('GET /api/parts/')] });
-    expect(check.finishedAt).toBeGreaterThanOrEqual(check.startedAt);
-    expect(JSON.parse(readFileSync(srv.file, 'utf8')).perfChecks[id]).toEqual(check);
+    const result = (await perf()).checks[id];
+    expect(result).toMatchObject({ plan: 'part-list', ok: true, calls: [call('GET /api/parts/')] });
+    expect(result.finishedAt).toBeGreaterThanOrEqual(result.startedAt);
+    expect(JSON.parse(readFileSync(srv.file, 'utf8')).perfChecks[id]).toEqual(result);
   });
 
-  it('runs one at a time', async () => {
-    const [a, b] = [await add(), await add({ title: 'Open a part', script: 'performance/parts/part-detail.jmx' })];
-    await srv.call('POST', `/api/scenarios/${a}/check`, {});
-    expect((await srv.call('POST', `/api/scenarios/${b}/check`, {})).status).toBe(409);
-    expect(started).toEqual(['part-list']);
-    finish({ ok: true, calls: [call('GET /api/parts/')] });
-    await ended();
-    expect((await srv.call('POST', `/api/scenarios/${b}/check`, {})).status).toBe(202);
-    expect(started).toEqual(['part-list', 'part-detail']);
+  it('runs several one at a time, in order, and a scenario asked for twice only once', async () => {
+    const [a, b, c] = await addThree();
+    expect((await check(a, b, b)).body).toMatchObject({ running: { scenarioId: a }, waiting: [b] });
+    expect((await check(a, b, c)).body).toMatchObject({ running: { scenarioId: a }, waiting: [b, c], round: { ids: [a, b, c] } });
+    expect(started).toEqual(['plan-0']);
+    finish(good);
+    await hasStarted('plan-0', 'plan-1');
     finish({ problem: 'failed' });
+    await hasStarted('plan-0', 'plan-1', 'plan-2');
+    finish(good);
+    await ended();
+    const end = await perf();
+    expect(Object.keys(end.checks).sort()).toEqual([a, c].sort());
+    expect(end.problems).toEqual({ [b]: 'failed' });
+    expect(end.round.ids).toEqual([a, b, c]);
   });
 
-  it('never runs a scenario that writes, has no finished script or does not exist', async () => {
+  it('never runs a scenario that writes, has no finished script or does not exist, nor the others asked for with it', async () => {
+    const readable = await add();
     for (const extra of [{ kind: 'write' }, { coverage: 'in-progress' }, { script: 'https://example.com/x.jmx' }] as Partial<ScenarioInput>[]) {
-      expect((await srv.call('POST', `/api/scenarios/${await add(extra)}/check`, {})).status).toBe(400);
+      expect((await check(readable, await add(extra))).status).toBe(400);
     }
-    expect((await srv.call('POST', '/api/scenarios/nope/check', {})).status).toBe(404);
+    expect((await check(readable, 'nope')).status).toBe(404);
+    expect((await check()).status).toBe(400);
     expect(started).toEqual([]);
   });
 
   it('a check that could not run says why, keeps the last result, and the next one clears it', async () => {
     const id = await add();
-    await srv.call('POST', `/api/scenarios/${id}/check`, {});
-    finish({ ok: true, calls: [call('GET /api/parts/')] });
+    await check(id);
+    finish(good);
     await ended();
-    await srv.call('POST', `/api/scenarios/${id}/check`, {});
+    await check(id);
     finish({ problem: 'sign-in' });
     await ended();
-    expect((await perf()).problem).toEqual({ scenarioId: id, code: 'sign-in' });
+    expect((await perf()).problems).toEqual({ [id]: 'sign-in' });
     expect((await perf()).checks[id].ok).toBe(true);
-    expect((await srv.call('POST', `/api/scenarios/${id}/check`, {})).body.problem).toBeNull();
+    expect((await check(id)).body.problems).toEqual({});
     finish({ problem: 'failed' });
   });
 
-  it('stopping it leaves neither a result nor a problem', async () => {
-    const id = await add();
-    await srv.call('POST', `/api/scenarios/${id}/check`, {});
-    expect((await srv.call('DELETE', '/api/scenario-check')).status).toBe(200);
-    expect(stopped).toBe(1);
+  it('a failed sign-in ends the round: going on could lock the test user', async () => {
+    const [a, b, c] = await addThree();
+    await check(a, b, c);
+    finish({ problem: 'sign-in' });
     await ended();
-    expect(await perf()).toEqual({ running: null, problem: null, checks: {} });
+    expect(started).toEqual(['plan-0']);
+    expect(await perf()).toMatchObject({ waiting: [], problems: { [a]: 'sign-in' }, round: { ids: [a] } });
   });
 
-  it('drops the result of a scenario deleted meanwhile', async () => {
-    const id = await add();
-    await srv.call('POST', `/api/scenarios/${id}/check`, {});
-    await srv.call('DELETE', `/api/scenarios/${id}`);
-    finish({ ok: true, calls: [call('GET /api/parts/')] });
+  it('stopping one leaves neither a result nor a problem, and the rest go on', async () => {
+    const [a, b, c] = await addThree();
+    await check(a, b, c);
+    expect((await srv.call('DELETE', `/api/scenario-checks/${b}`)).body.waiting).toEqual([c]);
+    expect(stopped).toBe(0);
+    await srv.call('DELETE', `/api/scenario-checks/${a}`);
+    expect(stopped).toBe(1);
+    await hasStarted('plan-0', 'plan-2');
+    finish(good);
     await ended();
-    expect((await perf()).checks).toEqual({});
+    expect(await perf()).toMatchObject({ problems: {}, round: { ids: [c] } });
+    expect(Object.keys((await perf()).checks)).toEqual([c]);
+  });
+
+  it('stopping all leaves nothing running or waiting', async () => {
+    const [a, b, c] = await addThree();
+    await check(a, b, c);
+    expect((await srv.call('DELETE', '/api/scenario-checks')).status).toBe(200);
+    await ended();
+    expect(stopped).toBe(1);
+    expect(started).toEqual(['plan-0']);
+    expect(await perf()).toMatchObject({ running: null, waiting: [], problems: {}, checks: {}, round: { ids: [] } });
+  });
+
+  it('drops the result of a scenario deleted meanwhile, and skips one deleted while it waited', async () => {
+    const [a, b, c] = await addThree();
+    await check(a, b, c);
+    await srv.call('DELETE', `/api/scenarios/${a}`);
+    await srv.call('DELETE', `/api/scenarios/${b}`);
+    finish(good);
+    await hasStarted('plan-0', 'plan-2');
+    finish(good);
+    await ended();
+    expect(Object.keys((await perf()).checks)).toEqual([c]);
   });
 });
 

@@ -509,7 +509,9 @@ The **Scenarios** view (`⌘5`) keeps the critical and main flows of the app und
 - The **API calls** it makes: method, path with its variables in braces (`/api/work-order-details/{workOrderId}`), parameters, and the time and size measured as a baseline. A call marked **to capture** is expected but was not seen in the traffic yet (usually write flows, which need a session allowed to create test data).
 - **Test data**, **expected load**, **SLA**, and whether a performance script covers it: **No script**, **Script in progress** or **Scripted**, with the script's path or link.
 
-**Coverage by module** shows every module the scenarios must cover (**Edit modules**: one per line, every module the app has): red for a module without scenarios, amber when some scenario has no finished script, green when all are scripted, and how many critical ones still lack a script. Click a module to filter the list.
+**How they answer, at a glance.** The tiles on top count the scenarios by their last 1-user check: **Failing**, **Slow**, **No result** (only when a check could not run), **Answer well**, **Not checked** and **Not checkable**. Click a tile to see only those; click it again to see them all. Each row shows the slowest answer next to its limit, and when it was checked. Click a row to open the scenario.
+
+**See by module** opens the coverage map: every module the scenarios must cover (**Edit modules**: one per line, every module the app has): red for a module without scenarios, amber when some scenario has no finished script, green when all are scripted, and how many critical ones still lack a script. Click a module to filter the list.
 
 **Two-weekly review.** Every 14 days, check that the scenarios still cover the whole app: new modules or reports, flows that changed, new API calls. When you finish, **Mark review done**, with an optional note of what you checked or changed. When a review is due, the view says so and the **Scenarios** tab shows an amber dot.
 
@@ -517,15 +519,17 @@ The **Scenarios** view (`⌘5`) keeps the critical and main flows of the app und
 
 **Where the scripts live.** The JMeter scripts of the AVM scenarios are kept in the private `avm-perf` repository, which this project includes as its `performance/` folder (a git submodule): they are not lost with a Mac and the team shares one copy. Each scenario's **Script** field holds the path from the project, for example `performance/work-orders/wo-detail.jmx`.
 
-**Check with 1 user.** A **Read** scenario marked **Scripted**, with its script in `performance/`, has this button when you open it. It checks sign-in and then runs the script with 1 user for a minute: about 2 minutes in all, and you can keep using the app. It only reads, and it is not a load test.
+**Check with 1 user.** A **Read** scenario marked **Scripted**, with its script in `performance/`, has a **Check** button in its row. It checks sign-in and then runs the script with 1 user for a minute: about 2 minutes in all, and you can keep using the app. It only reads, and it is not a load test.
 
-- The result says whether every call answers, with the failing ones first and what they answered, then the slowest. **Slow** marks a call that went over 2 s at least once. **Baseline** is what it took when the scenario was captured.
-- Only one scenario is checked at a time. **Stop** ends it without saving anything; closing the app does too.
+- **Check all** runs every scenario in the list that can be checked, one after another, and says about how long it takes. Filter first (by module, priority or tile) to check only some of them.
+- While it runs, a bar that stays in view says which scenario it is on and how long is left. **Stop** in a row ends only that check; **Remove** takes a waiting one out of the line; **Stop all** ends everything. A check that is stopped saves nothing, and closing the app stops them too. A notice tells you when they end.
+- Open a scenario to see the result: first whether every call answers, then each call with its time against the limit, the failing ones first with what they answered. **Slow** marks a call that went over the limit at least once. The limit is the one in the scenario's **SLA** ("p95 < 5 s"), or 2 s if it names none.
+- **Against baseline** compares the median with what the call took when the scenario was captured. **Similar** means a difference under 20% or 50 ms: with so few samples it says nothing.
 - **Before the first check** you need three things. The app says which one is missing:
   1. JMeter (see [Set up this Mac](#set-up-this-mac)).
   2. The `performance/` folder, from the private repository. The app looks for it in the project it was built in and in `QADashboardTool` or `avm-perf` inside your home, Downloads or Documents folder.
   3. A test user, in `performance/work-orders/users.csv`. Copy `users.csv.example`, which is next to it, and write the user there. That file stays on your Mac: git ignores it, and the app neither shows nor stores what it holds.
-- If sign-in fails, the script is not run: insisting could lock the test user.
+- If sign-in fails, the script is not run and the checks that were waiting are cancelled: insisting could lock the test user. The same happens when something is missing on your Mac or the environment does not answer.
 
 **Export and share.** **Markdown** writes a document to read or share with the team (coverage table and every scenario); **CSV for JMeter** writes one row per API call (scenario, method, path, notes, baseline, SLA, load), to build the test plan; **JSON** writes the catalog, and **Import** loads one into another QA's app: scenarios with the same module and title are updated, the rest are added. Scenarios are part of the data file, so the automatic copies keep them.
 

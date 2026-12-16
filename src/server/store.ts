@@ -366,7 +366,7 @@ export class Store {
       translating: 0, demo: false, setup: null, update: null,
       team: { folder: this.data.team.folder, name: this.data.team.name, ownFile: '', writtenAt: null, readAt: null, error: null, claims: [] },
       scenarios: this.data.scenarios,
-      perf: { running: null, problem: null, checks: this.data.perfChecks },
+      perf: { running: null, waiting: [], round: null, problems: {}, checks: this.data.perfChecks },
     };
   }
 
