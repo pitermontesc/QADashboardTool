@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PerfCard } from '../src/client/components/PerfCard';
+import { PerfCard, PerfMajor } from '../src/client/components/PerfCard';
 import { ScenariosView } from '../src/client/components/ScenariosView';
 import { LangProvider } from '../src/client/i18n';
 import type { PerfStatus } from '../src/shared/perf';
-import type { Lang, PerfCall, PerfState, Scenario } from '../src/shared/types';
+import type { Lang, PerfCall, PerfState, Scenario, TestRun } from '../src/shared/types';
 
 /**
  * Contract (v1.36.0, dashboard): the Performance card counts the scenarios by how they answer, lists the ones
  * that need a look, checks them all and leads to Scenarios. It is not there until some scenario can be checked.
+ * When the Performance suite is highlighted, its card says how the checks went and has the button instead.
  */
 const item = (id: string, extra: Partial<Scenario> = {}): Scenario => ({
   id, createdAt: 0, updatedAt: 0, lang: 'en', translations: {}, module: 'Parts', title: `Flow ${id}`, priority: 'critical', kind: 'read', goal: '', preconditions: '',
@@ -29,12 +30,63 @@ function show(state: PerfState | undefined, list = items, lang: Lang = 'en') {
   return { container, onCheck, onOpen };
 }
 
+function showMajor(state: PerfState, last?: TestRun, list = items, lang: Lang = 'en') {
+  const onCheck = vi.fn<(ids: string[]) => void>();
+  const onOpen = vi.fn<(focus: { id?: string; result?: PerfStatus }) => void>();
+  const type = { id: 't9', name: 'Performance', major: true, color: '#6d28d9' };
+  const { container } = render(<LangProvider value={lang}><PerfMajor type={type} last={last} items={list} perf={state} onCheck={onCheck} onOpen={onOpen} /></LangProvider>);
+  return { container, onCheck, onOpen };
+}
+
+describe('Performance among the highlighted suites', () => {
+  afterEach(cleanup);
+
+  it('says how the checks went, how many there are, and checks them all', () => {
+    const { container, onCheck, onOpen } = showMajor(perf);
+    expect(container.textContent).toContain('3 of 4 scenarios checked');
+    fireEvent.click(screen.getByRole('button', { name: 'Failing' }));
+    expect(onOpen).toHaveBeenLastCalledWith({ result: 'fail' });
+    fireEvent.click(screen.getByRole('button', { name: /^Check all 4/ }));
+    expect(onCheck).toHaveBeenCalledWith(['good', 'slow', 'broken', 'new']);
+    expect(container.textContent).not.toContain('Last logged run');
+  });
+
+  it('gives no verdict before the first check, in the app language', () => {
+    const { container } = showMajor({ ...perf, checks: {} }, undefined, items, 'es');
+    expect(container.textContent).toContain('0 de 4 escenarios comprobados');
+    expect(container.querySelector('.status-pill')).toBeNull();
+  });
+
+  it('while the checks run, it says how far they are', () => {
+    showMajor({ ...perf, running: { scenarioId: 'slow', startedAt: Date.now() }, waiting: ['new'], round: { startedAt: 1, ids: ['good', 'slow', 'new'] } });
+    expect(screen.getByRole('button', { name: 'In progress' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Checking 2 of 3/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Check all/ })).toBeNull();
+  });
+
+  it('keeps a logged run apart from the checks', () => {
+    const run: TestRun = {
+      id: 'r', createdAt: 0, typeId: 't9', title: 'Load test with 25 users', date: '2026-12-10', ticket: '', env: 'QA', result: 'failed',
+      passed: null, failed: null, blocked: null, bugs: null, minutes: null, notes: '', testMode: false,
+    };
+    const { container } = showMajor({ ...perf, checks: { good: perf.checks.good! } }, run);
+    expect(screen.getByRole('button', { name: 'Answers well' })).toBeTruthy();
+    expect(container.textContent).toContain('Last logged run: Load test with 25 users Failed');
+  });
+
+  it('then the card below has no second button', () => {
+    render(<LangProvider value="en"><PerfCard items={items} perf={perf} onCheck={() => undefined} onOpen={() => undefined} canCheck={false} /></LangProvider>);
+    expect(screen.queryByRole('button', { name: /^Check all/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'See scenarios' })).toBeTruthy();
+  });
+});
+
 describe('Performance on the dashboard', () => {
   afterEach(cleanup);
 
   it('counts the scenarios and opens Scenarios on a result or on one that needs a look', () => {
     const { onOpen } = show(perf);
-    expect(screen.getByText(/4 of 5 scenarios are checked with 1 user/)).toBeTruthy();
+    expect(screen.getByText(/4 of 5 scenarios can be checked with 1 user/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '1 slow' }));
     expect(onOpen).toHaveBeenLastCalledWith({ result: 'slow' });
     expect(screen.getAllByRole('button', { name: /^Flow/ }).map((b) => b.querySelector('b')?.textContent)).toEqual(['Flow broken', 'Flow slow']);

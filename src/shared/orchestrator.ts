@@ -132,6 +132,9 @@ export const isRegressionType = (name: string): boolean => /regres/i.test(name);
 /** Suites the smoke tester is offered for. */
 export const isSmokeType = (name: string): boolean => /smoke/i.test(name);
 
+/** Suites that show the 1-user checks of the scenarios. */
+export const isPerformanceType = (name: string): boolean => /performance|rendimiento/i.test(name);
+
 /**
  * Test run: empty (the skill asks for it), an ID like `#b333fb92`, or an https link on
  * one of the configured domains (or their subdomains). No quotes or spaces.

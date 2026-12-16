@@ -5,7 +5,7 @@ import {
   bugKeysByRun, countedRuns, buildBuckets, countByTicket, countByType, filterByPeriod, lastRunByType, summarize,
   type Bucket, type Period, type ResultCounts,
 } from '../../shared/stats';
-import { canOrchestrate, orchestratorCommand, isRegressionType, isSmokeType, siteForStatus } from '../../shared/orchestrator';
+import { canOrchestrate, orchestratorCommand, isPerformanceType, isRegressionType, isSmokeType, siteForStatus } from '../../shared/orchestrator';
 import { claimFor, claimText, ownLastValidation } from '../../shared/claims';
 import { RESULTS, type AppState, type Automation, type JiraTicket, type QueueItem, type TicketClaim } from '../../shared/types';
 import type { PerfStatus } from '../../shared/perf';
@@ -14,7 +14,7 @@ import { QueuePanel } from './Queue';
 import { SetupBanner } from './SetupCard';
 import { Automations, elapsedMin, runningOf } from './Automations';
 import { LatestRuns } from './LatestRuns';
-import { PerfCard } from './PerfCard';
+import { hasPerf, PerfCard, PerfMajor } from './PerfCard';
 import { useLang, useText } from '../i18n';
 import { useNow } from '../useNow';
 import { Icon } from './icons';
@@ -608,6 +608,8 @@ export function Dashboard({
   const maxByType = view.byType[0]?.total ?? 1;
   const daily = period === 7 || period === 30;
   const majors = settings.types.filter((t) => t.major);
+  /** The highlighted suite that shows the checks of the scenarios, once some scenario can be checked. */
+  const perfMajor = hasPerf(state.scenarios.items, state.perf) ? majors.find((m) => isPerformanceType(m.name)) : undefined;
 
   return (
     <section className="dashboard">
@@ -699,6 +701,7 @@ export function Dashboard({
         <div className="majors">
           {majors.map((type) => {
             const last = view.lastByType.get(type.id);
+            if (type === perfMajor && state.perf) return <PerfMajor key={type.id} type={type} last={last} items={state.scenarios.items} perf={state.perf} onCheck={onCheckScenarios} onOpen={onOpenScenarios} />;
             const kind = isSmokeType(type.name) ? 'smoke' : isRegressionType(type.name) ? 'regression' : null;
             const busy = kind ? runningOf(state.automations, kind) : undefined;
             return (
@@ -772,7 +775,7 @@ export function Dashboard({
         </div>
       )}
 
-      <PerfCard items={state.scenarios.items} perf={state.perf} onCheck={onCheckScenarios} onOpen={onOpenScenarios} />
+      <PerfCard items={state.scenarios.items} perf={state.perf} onCheck={onCheckScenarios} onOpen={onOpenScenarios} canCheck={!perfMajor} />
 
       <Automations automations={state.automations} runs={state.runs} onDismiss={onDismissAutomation} onOpen={onOpenReport} />
 
