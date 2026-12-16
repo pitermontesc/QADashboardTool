@@ -3,12 +3,13 @@ import { formatDmy } from '../../shared/dates';
 import {
   COVERAGE_LABEL, KIND_LABEL, PRIORITY_LABEL, SCENARIO_REVIEW_DAYS, coverageByModule, reviewStatus, scenarioIn, scenariosCsvRows, scenariosMarkdown, sortScenarios,
 } from '../../shared/scenarios';
-import { SCENARIO_COVERAGE, SCENARIO_PRIORITIES, type Scenario, type ScenarioCoverage, type ScenarioInput, type ScenarioPriority, type ScenariosState } from '../../shared/types';
+import { SCENARIO_COVERAGE, SCENARIO_PRIORITIES, type PerfState, type Scenario, type ScenarioCoverage, type ScenarioInput, type ScenarioPriority, type ScenariosState } from '../../shared/types';
 import { api } from '../api';
 import { csvCell, download } from '../exporters';
 import { useLang, useText } from '../i18n';
 import { useNow } from '../useNow';
 import { Icon } from './icons';
+import { PerfCheckPanel } from './PerfCheckPanel';
 import { ScenarioForm, emptyScenario } from './ScenarioForm';
 
 const TEXT = {
@@ -114,12 +115,15 @@ interface ScenariosViewProps {
   scenarios: ScenariosState;
   /** Translations with Claude still queued or running (reports and scenarios). */
   translating: number;
+  /** 1-user checks; missing when the server is older than v1.35.0 (a browser tab left open across an update). */
+  perf?: PerfState;
   onChange: (next: ScenariosState) => void;
+  onPerf?: (next: PerfState) => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }
 
-export function ScenariosView({ scenarios, translating, onChange, onNotice, onError }: ScenariosViewProps) {
+export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, onNotice, onError }: ScenariosViewProps) {
   const lang = useLang();
   const t = useText(TEXT);
   const now = useNow();
@@ -183,6 +187,21 @@ export function ScenariosView({ scenarios, translating, onChange, onNotice, onEr
       onNotice(t.removed);
     } catch (error) {
       fail(error);
+    }
+  };
+  const check = async (id: string): Promise<void> => {
+    try {
+      onPerf?.(await api.checkScenario(id));
+    } catch (error) {
+      fail(error);
+    }
+  };
+  const stopCheck = async (): Promise<void> => {
+    try {
+      onPerf?.(await api.stopScenarioCheck());
+    } catch (error) {
+      fail(error);
+      throw error;
     }
   };
   const saveReview = async (): Promise<void> => {
@@ -401,6 +420,7 @@ export function ScenariosView({ scenarios, translating, onChange, onNotice, onEr
                       {s.script && <><dt>{t.script}</dt><dd>{s.script}</dd></>}
                       {s.notes && <><dt>{t.notes}</dt><dd>{s.notes}</dd></>}
                     </dl>
+                    {perf && <PerfCheckPanel scenario={s} perf={perf} onCheck={() => void check(s.id)} onStop={stopCheck} />}
                     <div className="btn-row">
                       <button className="btn small" onClick={() => setForm({ id: s.id, input: toInput(s) })}><Icon name="edit" size={13} /> {t.edit}</button>
                       <button className={`btn small${armed === s.id ? ' danger' : ''}`} onClick={() => void remove(s)}>

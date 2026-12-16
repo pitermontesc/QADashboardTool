@@ -517,6 +517,16 @@ The **Scenarios** view (`⌘5`) keeps the critical and main flows of the app und
 
 **Where the scripts live.** The JMeter scripts of the AVM scenarios are kept in the private `avm-perf` repository, which this project includes as its `performance/` folder (a git submodule): they are not lost with a Mac and the team shares one copy. Each scenario's **Script** field holds the path from the project, for example `performance/work-orders/wo-detail.jmx`.
 
+**Check with 1 user.** A **Read** scenario marked **Scripted**, with its script in `performance/`, has this button when you open it. It checks sign-in and then runs the script with 1 user for a minute: about 2 minutes in all, and you can keep using the app. It only reads, and it is not a load test.
+
+- The result says whether every call answers, with the failing ones first and what they answered, then the slowest. **Slow** marks a call that went over 2 s at least once. **Baseline** is what it took when the scenario was captured.
+- Only one scenario is checked at a time. **Stop** ends it without saving anything; closing the app does too.
+- **Before the first check** you need three things. The app says which one is missing:
+  1. JMeter (see [Set up this Mac](#set-up-this-mac)).
+  2. The `performance/` folder, from the private repository. The app looks for it in the project it was built in and in `QADashboardTool` or `avm-perf` inside your home, Downloads or Documents folder.
+  3. A test user, in `performance/work-orders/users.csv`. Copy `users.csv.example`, which is next to it, and write the user there. That file stays on your Mac: git ignores it, and the app neither shows nor stores what it holds.
+- If sign-in fails, the script is not run: insisting could lock the test user.
+
 **Export and share.** **Markdown** writes a document to read or share with the team (coverage table and every scenario); **CSV for JMeter** writes one row per API call (scenario, method, path, notes, baseline, SLA, load), to build the test plan; **JSON** writes the catalog, and **Import** loads one into another QA's app: scenarios with the same module and title are updated, the rest are added. Scenarios are part of the data file, so the automatic copies keep them.
 
 ## 7. Search, edit, duplicate and delete runs

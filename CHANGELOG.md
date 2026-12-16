@@ -2,6 +2,14 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.35.0] - 2026-12-16
+
+### Added
+- **Check a scenario with 1 user, from the app.** A read scenario with its JMeter script in `performance/` has a new **Check with 1 user** button. It checks sign-in, runs the script with 1 user for a minute (about 2 minutes in all) and shows which calls fail and why, and how long each takes next to its baseline, with those over 2 s marked. The last result of each scenario is kept, and a notice tells when it ends.
+  - It only reads and it is not a load test: scenarios that write never have the button.
+  - One check at a time, and it can be stopped. Closing the app stops it too.
+  - If something is missing (JMeter, the test user, the scripts folder), it says what and how to fix it. If sign-in fails, the script is not run, so the test user is not locked.
+
 ## [1.34.2] - 2026-12-15
 
 ### Fixed

@@ -185,3 +185,15 @@ export function scenariosCsvRows(items: readonly Scenario[]): Array<Array<string
   }
   return rows;
 }
+
+/** A response slower than this is marked in a 1-user check: the SLA proposed for every read scenario. */
+export const PERF_SLA_MS = 2000;
+
+/**
+ * The JMeter plan a scenario can be checked with, from its script path (performance/parts/part-list.jmx →
+ * part-list); null if it has none. Scenarios that write are never checked from the app.
+ */
+export function perfPlan(s: Pick<ScenarioInput, 'kind' | 'coverage' | 'script'>): string | null {
+  if (s.kind !== 'read' || s.coverage !== 'scripted') return null;
+  return /^performance\/[a-z0-9-]+\/([a-z0-9][a-z0-9-]*)\.jmx$/.exec(s.script.trim())?.[1] ?? null;
+}

@@ -24,7 +24,7 @@ import { RunsView } from './components/RunsView';
 import { SettingsView } from './components/SettingsView';
 import { TeamView } from './components/TeamView';
 import { ScenariosView } from './components/ScenariosView';
-import { reviewStatus } from '../shared/scenarios';
+import { reviewStatus, scenarioIn } from '../shared/scenarios';
 import { Icon, type IconName } from './components/icons';
 import { RavnLogo } from './components/RavnLogo';
 import { Kbd, MOD } from './components/ui';
@@ -69,6 +69,8 @@ const TEXT = {
     skipped: (what: string) => `${what} salió de la cola`,
     lanePaused: (site: string) => `Cola de ${site} en pausa`,
     batchDone: 'Cola terminada',
+    perfDone: (bad: number, n: number) => (bad ? `la comprobación encontró ${bad} de ${n} llamadas con fallos` : 'comprobación terminada, todas las llamadas responden'),
+    perfNotRun: 'no se pudo comprobar',
     updateBadge: (v: string) => `Versión ${v} disponible`, updateBadgeTitle: 'Ver cómo actualizar',
     resultSaved: 'Resultado guardado en el dashboard',
     newRun: 'Nuevo registro',
@@ -104,6 +106,8 @@ const TEXT = {
     skipped: (what: string) => `${what} left the queue`,
     lanePaused: (site: string) => `${site} queue paused`,
     batchDone: 'Queue finished',
+    perfDone: (bad: number, n: number) => (bad ? `the check found ${bad} of ${n} calls failing` : 'check finished, all calls answer'),
+    perfNotRun: 'it could not be checked',
     updateBadge: (v: string) => `Version ${v} available`, updateBadgeTitle: 'See how to update',
     resultSaved: 'Result saved to the dashboard',
     newRun: 'New run',
@@ -239,7 +243,7 @@ export function App() {
 
   // While Claude runs an automation or reports are being translated, state is polled every few seconds.
   const running =
-    (state?.automations.some((a) => a.finishedAt === null) ?? false) || (state?.translating ?? 0) > 0 || (state?.queue.items.length ?? 0) > 0;
+    (state?.automations.some((a) => a.finishedAt === null) ?? false) || (state?.translating ?? 0) > 0 || (state?.queue.items.length ?? 0) > 0 || Boolean(state?.perf?.running);
   /**
    * Goes up with every change made here and every server state applied. A background refresh asked
    * before either is dropped (the next one brings the news), so a slow answer cannot bring back a run
@@ -250,8 +254,17 @@ export function App() {
   const applyPolled = useEffectEvent((next: AppState) => {
     const before = new Map(state?.automations.map((a) => [a.id, a]));
     const queueBefore = state?.queue;
-    setState((s) => (s ? { ...s, runs: next.runs, automations: next.automations, queue: next.queue, translating: next.translating, scenarios: next.scenarios, setup: next.setup ?? s.setup, update: next.update ?? s.update } : s));
+    setState((s) => (s ? { ...s, runs: next.runs, automations: next.automations, queue: next.queue, translating: next.translating, scenarios: next.scenarios, perf: next.perf, setup: next.setup ?? s.setup, update: next.update ?? s.update } : s));
     const current = state?.settings.language ?? 'es';
+    // A 1-user check that ended: how it went (stopping it says nothing).
+    const checked = state?.perf?.running;
+    if (checked && !next.perf?.running) {
+      const result = next.perf?.checks[checked.scenarioId];
+      const scenario = next.scenarios.items.find((x) => x.id === checked.scenarioId);
+      const title = scenario ? scenarioIn(scenario, current).scenario.title : '';
+      if (next.perf?.problem) announce(title, TEXT[current].perfNotRun);
+      else if (result && result.startedAt === checked.startedAt) announce(title, TEXT[current].perfDone(result.calls.filter((c) => c.failed > 0).length, result.calls.length));
+    }
     for (const a of next.automations) {
       if (a.finishedAt !== null && before.get(a.id)?.finishedAt === null) {
         const what =
@@ -775,7 +788,9 @@ export function App() {
           <ScenariosView
             scenarios={state.scenarios}
             translating={state.translating}
+            perf={state.perf}
             onChange={(scenarios) => setState((s) => (s ? { ...s, scenarios } : s))}
+            onPerf={(perf) => patch({ perf })}
             onNotice={notify}
             onError={notifyError}
           />

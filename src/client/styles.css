@@ -688,4 +688,15 @@ dialog.wide{width:min(860px,96vw)}
 .scn-requests>.btn{align-self:flex-start}
 @media (max-width:720px){.scn-req-row{grid-template-columns:80px minmax(0,1fr) 30px}.scn-req-row>input[inputmode],.scn-req-captured{grid-column:2/-1}}
 .scn-body .btn-row,.scn-modules-edit .btn-row{justify-content:flex-start}
+/* 1-user check of a scenario's script */
+.perf{margin:0 0 14px;padding:2px 14px 14px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel-2)}
+.perf .hint{margin:0 0 10px}
+.perf-running,.perf-problem,.perf-result{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.perf-problem{align-items:flex-start;flex-wrap:nowrap;color:var(--bad)}
+.perf-problem svg{flex:none;margin-top:2px}
+.perf-result .chip{margin-left:0}
+.perf-result .hint{margin:0}
+.perf .tablewrap{margin:8px 0}
+.perf-calls td:not(:first-child),.perf-calls th:not(:first-child){text-align:right;white-space:nowrap}
+.perf-why{display:block;margin-top:4px;color:var(--muted);overflow-wrap:anywhere}
 .scn-review-form .btn-row{justify-content:flex-end}

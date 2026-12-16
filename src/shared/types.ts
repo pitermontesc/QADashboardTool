@@ -573,6 +573,45 @@ export interface ScenariosState {
   reviews: ScenarioReview[];
 }
 
+/** Why a 1-user check did not check the scenario. */
+export type PerfProblem =
+  | 'no-folder' | 'no-python' | 'no-jmeter' | 'no-users' | 'bad-users' | 'no-data' | 'unknown-plan'
+  /** Sign-in failed, so the plan was not run: retrying a wrong password could lock the test user. */
+  | 'sign-in' | 'timeout' | 'failed';
+
+/** One API call of a 1-user check. */
+export interface PerfCall {
+  /** "GET /api/parts/{partId}", as in the plan. */
+  name: string;
+  times: number;
+  failed: number;
+  medianMs: number;
+  maxMs: number;
+  /** What it took when the scenario was captured; null if it was not measured. */
+  referenceMs: number | null;
+  kb: number;
+  /** What the first failed answer said; empty if none failed. */
+  why: string;
+}
+
+/** The last 1-user check of a scenario (v1.35.0). */
+export interface PerfCheck {
+  /** Plan that was run, from the scenario's script: a check of another plan no longer counts. */
+  plan: string;
+  startedAt: number;
+  finishedAt: number;
+  ok: boolean;
+  calls: PerfCall[];
+}
+
+export interface PerfState {
+  running: { scenarioId: string; startedAt: number } | null;
+  /** The last check that could not run, until the next one starts. */
+  problem: { scenarioId: string; code: PerfProblem } | null;
+  /** By scenario id. */
+  checks: Record<string, PerfCheck>;
+}
+
 export interface AppState {
   settings: Settings;
   runs: TestRun[];
@@ -592,6 +631,8 @@ export interface AppState {
   team: TeamState;
   /** Critical scenarios of the app under test, for performance scripts. */
   scenarios: ScenariosState;
+  /** 1-user checks of the scenarios' performance scripts. */
+  perf: PerfState;
 }
 
 export interface Backup extends Settings {

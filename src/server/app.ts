@@ -7,8 +7,9 @@ import { HttpError } from './errors.js';
 import { translateError } from './i18n.js';
 import { addDays, toYmd } from '../shared/dates.js';
 import { LANGUAGES } from '../shared/types.js';
-import type { Automation, AutomationDetails, AutomationKind, JiraStep, Lang, QueueItem, ReleaseInfo, Scenario, TeamMember, TeamState, TeamView, UpdateState } from '../shared/types.js';
-import { scenarioText, translationFits } from '../shared/scenarios.js';
+import type { Automation, AutomationDetails, AutomationKind, JiraStep, Lang, PerfState, QueueItem, ReleaseInfo, Scenario, TeamMember, TeamState, TeamView, UpdateState } from '../shared/types.js';
+import { perfPlan, scenarioText, translationFits } from '../shared/scenarios.js';
+import { runPerfCheck, type PerfChecker, type PerfHandle } from './perfCheck.js';
 import { SKILL_KINDS, checkSkill, launchBlocker, probeSetup, profileFacts, readyFacts, setupState, skillOf, type SetupFacts, type SetupProbe, type SkillRename } from './setup.js';
 import { assignIssue, createIssue, fetchAssignee, fetchJiraMyself, fetchJiraTickets, fetchSprints, fetchTcsCreated, isLinkedTo, linkIssues, postJiraComment, searchJiraUsers, setDescription, transitionIssue } from './jira.js';
 import { PROFILE_FILE, profileInputSchema, readQaProfile, writeQaProfile } from './profile.js';
@@ -50,6 +51,8 @@ export interface AppOptions {
   translateScenario?: ScenarioTranslator;
   /** Injectable to test the assistant without running Claude Code. */
   assistant?: AssistantRunner;
+  /** Runs a scenario's performance script with 1 user. Injectable to test it; when Claude itself is injected (tests, demo) and this is not, there is none. */
+  perfCheck?: PerfChecker;
   /** Demo mode: the UI shows it in the header. */
   demo?: boolean;
   /** Whether a saved pid is still a running Claude process; injectable to test runs left by an earlier session. */
@@ -495,6 +498,52 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     res.status(204).end();
   });
 
+  // ── 1-user check of a scenario's performance script ────────────────────────────────────────
+  const checkPlan: PerfChecker = options.perfCheck ?? (options.launchClaude ? () => ({ done: Promise.resolve({ problem: 'no-folder' }), stop: () => undefined }) : runPerfCheck);
+  let perfRunning: { scenarioId: string; startedAt: number; handle: PerfHandle; stopped: boolean } | null = null;
+  let perfProblem: PerfState['problem'] = null;
+  const perfState = (): PerfState => ({
+    running: perfRunning && { scenarioId: perfRunning.scenarioId, startedAt: perfRunning.startedAt },
+    problem: perfProblem,
+    checks: store.getState().perf.checks,
+  });
+
+  api.post('/scenarios/:id/check', (req, res) => {
+    const scenario = store.getState().scenarios.items.find((s) => s.id === String(req.params.id));
+    if (!scenario) throw new HttpError(404, 'That scenario no longer exists');
+    const plan = perfPlan(scenario);
+    if (!plan) throw new HttpError(400, 'Only a read scenario with its JMeter script in performance/ can be checked');
+    // One at a time: two would share the test user and spoil each other's times.
+    if (perfRunning) throw new HttpError(409, 'Another scenario is being checked: wait for it or stop it');
+    const run = { scenarioId: scenario.id, startedAt: Date.now(), handle: checkPlan(plan), stopped: false };
+    perfRunning = run;
+    perfProblem = null;
+    log.info('perf.start', { plan });
+    void run.handle.done
+      .catch(() => ({ problem: 'failed' as const }))
+      .then((outcome) => {
+        perfRunning = null;
+        const finishedAt = Date.now();
+        const seconds = Math.round((finishedAt - run.startedAt) / 1000);
+        if (run.stopped) return log.info('perf.stopped', { plan, seconds });
+        if ('problem' in outcome) {
+          perfProblem = { scenarioId: scenario.id, code: outcome.problem };
+          return log.warn('perf.not-run', { plan, seconds, problem: outcome.problem });
+        }
+        store.savePerfCheck(scenario.id, { plan, startedAt: run.startedAt, finishedAt, ok: outcome.ok, calls: outcome.calls });
+        log.info('perf.end', { plan, seconds, ok: outcome.ok, calls: outcome.calls.length, failing: outcome.calls.filter((c) => c.failed > 0).length });
+      });
+    res.status(202).json(perfState());
+  });
+
+  api.delete('/scenario-check', (_req, res) => {
+    if (perfRunning) {
+      perfRunning.stopped = true;
+      perfRunning.handle.stop();
+    }
+    res.json(perfState());
+  });
+
   api.put('/scenario-modules', (req, res) => {
     res.json(store.saveScenarioModules(scenarioModulesSchema.parse(req.body).modules));
   });
@@ -634,7 +683,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   };
   translateScenarios(lang());
 
-  const fullState = () => ({ ...store.getState(), translating: translating.size, demo: options.demo === true, setup: currentSetup(), update: currentUpdate(), team: teamState() });
+  const fullState = () => ({ ...store.getState(), translating: translating.size, demo: options.demo === true, setup: currentSetup(), update: currentUpdate(), team: teamState(), perf: perfState() });
 
   /** Nothing may be running or queued while the data is replaced: their results would land in the other data. */
   const assertIdle = (): void => {

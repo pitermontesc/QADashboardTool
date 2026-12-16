@@ -5,12 +5,13 @@ import path from 'node:path';
 import { defaultSettings } from '../shared/defaults.js';
 import { addDays, toYmd } from '../shared/dates.js';
 import type {
-  Automation, AutomationDetails, AutomationKind, JiraTicket, Lang, ReportModule, ReportTranslation, StepStatus, TestRun, Verdict,
+  Automation, AutomationDetails, AutomationKind, JiraTicket, Lang, PerfCall, ReportModule, ReportTranslation, StepStatus, TestRun, Verdict,
 } from '../shared/types.js';
 import type { AppOptions } from './app.js';
 import { buildTeamFile, writeTeamFile } from './team.js';
 import { appVersion } from './updates.js';
 import { automationTitle, runText } from './automation.js';
+import type { PerfChecker, PerfOutcome } from './perfCheck.js';
 import type { ClaudeLauncher, ReportTranslator, ScenarioTranslator } from './claudeRunner.js';
 import type { AssistantRunner } from './assistant.js';
 
@@ -700,12 +701,27 @@ export const demoAssistant: AssistantRunner = async ({ context, messages, lang }
   };
 };
 
+/** The demo's 1-user check: sample times after a few seconds, with no JMeter and no site. */
+const demoPerfCheck: PerfChecker = () => {
+  const call = (name: string, medianMs: number, maxMs: number, referenceMs: number, kb: number): PerfCall => ({ name, times: 8, failed: 0, medianMs, maxMs, referenceMs, kb, why: '' });
+  const calls = [call('GET /api/items/page/', 194, 1763, 534, 3.3), call('GET /api/manufacturers/', 744, 2134, 533, 157.7), call('GET /api/item-types/', 141, 149, 146, 2.4)];
+  let stop: () => void = () => undefined;
+  const done = new Promise<PerfOutcome>((resolve) => {
+    const timer = setTimeout(() => resolve({ ok: true, calls }), 6_000);
+    stop = () => {
+      clearTimeout(timer);
+      resolve({ problem: 'failed' });
+    };
+  });
+  return { done, stop };
+};
+
 /** API options for demo mode: everything external is simulated. */
-export function demoAppOptions(dataDir: string, stepMs?: number): Pick<AppOptions, 'fetchImpl' | 'launchClaude' | 'translateReport' | 'translateScenario' | 'assistant' | 'demo' | 'laneGapMs' | 'profileFile'> {
+export function demoAppOptions(dataDir: string, stepMs?: number): Pick<AppOptions, 'fetchImpl' | 'launchClaude' | 'translateReport' | 'translateScenario' | 'assistant' | 'perfCheck' | 'demo' | 'laneGapMs' | 'profileFile'> {
   // A short pause between queued runs, so the queue can be shown in a few minutes.
   // The demo's QA profile lives in its own folder: it never touches the tester's real one.
   return {
-    fetchImpl: demoFetch, launchClaude: demoLauncher(dataDir, stepMs), translateReport: demoTranslate, translateScenario: demoTranslateScenario, assistant: demoAssistant, demo: true, laneGapMs: 5_000,
+    fetchImpl: demoFetch, launchClaude: demoLauncher(dataDir, stepMs), translateReport: demoTranslate, translateScenario: demoTranslateScenario, assistant: demoAssistant, perfCheck: demoPerfCheck, demo: true, laneGapMs: 5_000,
     profileFile: path.join(dataDir, 'avm-qa-profile.json'),
   };
 }

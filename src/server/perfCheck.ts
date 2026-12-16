@@ -1,0 +1,107 @@
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+import type { PerfCall, PerfProblem } from '../shared/types.js';
+
+/** The check script, inside the folder of the performance scripts (the private `avm-perf` repository). */
+const SCRIPT = path.join('tools', 'check.py');
+/** A check is sign-in and one plan, a minute each, plus the time JMeter takes to start and stop. */
+const MAX_CHECK_MS = 8 * 60_000;
+/** An app opened from Finder does not get Homebrew's folders in its PATH. */
+const BIN_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+
+/** What a check found: the calls of the plan, or why the plan was not checked. */
+export type PerfOutcome = { ok: boolean; calls: PerfCall[] } | { problem: PerfProblem };
+
+export interface PerfHandle {
+  done: Promise<PerfOutcome>;
+  stop: () => void;
+}
+
+/** Runs one plan with 1 user. Throws nothing: what goes wrong is in the outcome. */
+export type PerfChecker = (plan: string) => PerfHandle;
+
+/**
+ * The folder with the performance scripts: `QA_DASH_PERF`, the `performance/` folder of the project this
+ * app was built in, or a copy of either repository where people usually clone them. Null if there is none.
+ */
+export function findPerfFolder(from = path.dirname(fileURLToPath(import.meta.url)), home = os.homedir(), env = process.env.QA_DASH_PERF): string | null {
+  const candidates = env ? [env] : [];
+  for (let dir = from; ; dir = path.dirname(dir)) {
+    candidates.push(path.join(dir, 'performance'));
+    if (path.dirname(dir) === dir) break;
+  }
+  for (const base of [home, path.join(home, 'Downloads'), path.join(home, 'Documents')]) {
+    candidates.push(path.join(base, 'QADashboardTool', 'performance'), path.join(base, 'avm-perf'));
+  }
+  return candidates.find((dir) => existsSync(path.join(dir, SCRIPT))) ?? null;
+}
+
+const callSchema = z.object({
+  name: z.string(), group: z.boolean(), times: z.number(), failed: z.number(), medianMs: z.number(), maxMs: z.number(),
+  referenceMs: z.number().nullable(), kb: z.number(), why: z.string(),
+});
+const resultSchema = z.union([
+  z.object({ error: z.string() }),
+  z.object({ ok: z.boolean(), plans: z.array(z.object({ name: z.string(), ok: z.boolean(), problem: z.string(), calls: z.array(callSchema) })) }),
+]);
+
+/** Problems the script names itself; anything else counts as `failed`. */
+const SCRIPT_PROBLEMS: readonly PerfProblem[] = ['no-jmeter', 'no-users', 'bad-users', 'no-data', 'unknown-plan'];
+
+/** Reads the JSON `check.py --json` prints. Sign-in always runs first: if it fails, the plan was not checked. */
+export function readPerfResult(plan: string, stdout: string): PerfOutcome {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(stdout);
+  } catch {
+    return { problem: 'failed' };
+  }
+  const parsed = resultSchema.safeParse(raw);
+  if (!parsed.success) return { problem: 'failed' };
+  if ('error' in parsed.data) {
+    const { error } = parsed.data;
+    return { problem: SCRIPT_PROBLEMS.find((p) => p === error) ?? 'failed' };
+  }
+  const { plans } = parsed.data;
+  const result = plans.find((p) => p.name === plan);
+  const signIn = plans.find((p) => p.name === 'login');
+  if (!result) return { problem: signIn && !signIn.ok ? 'sign-in' : 'failed' };
+  // Each plan signs in too, to get its token: those requests are not part of the scenario.
+  const calls = result.calls.filter((c) => !c.group && !c.name.startsWith('[login]')).map(({ group: _group, ...call }) => ({ ...call, why: call.why.slice(0, 500) }));
+  if (result.problem || calls.length === 0) return { problem: /no token/.test(result.problem) ? 'sign-in' : 'failed' };
+  return { ok: result.ok, calls };
+}
+
+/** Runs `tools/check.py <plan> --json`: 1 user for a minute, only plans that read (the script refuses any other). */
+export const runPerfCheck: PerfChecker = (plan) => {
+  const folder = findPerfFolder();
+  if (!folder) return { done: Promise.resolve({ problem: 'no-folder' }), stop: () => undefined };
+  // If the app closes, the script notices and ends by itself.
+  const child = spawn('python3', [SCRIPT, plan, '--json'], {
+    cwd: folder,
+    stdio: ['ignore', 'pipe', 'ignore'],
+    env: { ...process.env, PATH: [...BIN_DIRS, process.env.PATH ?? ''].join(path.delimiter), PYTHONIOENCODING: 'utf-8' },
+  });
+  // SIGTERM, never SIGKILL: the script ends JMeter and deletes its raw results, which hold what sign-in sent.
+  const stop = (): void => void child.kill('SIGTERM');
+  const done = new Promise<PerfOutcome>((resolve) => {
+    let stdout = '';
+    let late = false;
+    const limit = setTimeout(() => {
+      late = true;
+      stop();
+    }, MAX_CHECK_MS);
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
+    const finish = (outcome: PerfOutcome): void => {
+      clearTimeout(limit);
+      resolve(outcome);
+    };
+    child.once('error', () => finish({ problem: 'no-python' }));
+    child.once('close', () => finish(late ? { problem: 'timeout' } : readPerfResult(plan, stdout)));
+  });
+  return { done, stop };
+};

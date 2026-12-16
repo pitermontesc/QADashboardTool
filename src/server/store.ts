@@ -10,7 +10,7 @@ import { parseJiraBoardUrl } from '../shared/jiraBoard.js';
 import {
   LANGUAGES, type AppState, type Automation, type Backup, type BackupInfo, type JiraConnection, type JiraState, type JiraStep, type JiraTicket, type Lang,
   type QueueBatchDone, type QueueItem, type QueueState, type ReportBug, type ReportBugEdit, type ReportTranslation, type Settings, type TestRun, type TestRunInput,
-  type Scenario, type ScenarioInput, type ScenarioText, type ScenariosState,
+  type PerfCheck, type Scenario, type ScenarioInput, type ScenarioText, type ScenariosState,
 } from '../shared/types.js';
 import { MAX_SCENARIO_REVIEWS, sameScenarioText, scenarioText, withScenarioText } from '../shared/scenarios.js';
 
@@ -45,6 +45,8 @@ interface StoreData {
   renames?: string[];
   /** Critical scenarios of the app under test (v1.30.0). */
   scenarios: ScenariosState;
+  /** The last 1-user check of each scenario's performance script, by scenario id (v1.35.0). */
+  perfChecks: Record<string, PerfCheck>;
 }
 
 /** v1.28.1: "On QA" in the saved JQL becomes "On Develop" (v1.28.0 renamed it only in the sites). */
@@ -75,6 +77,7 @@ const emptyData = (): StoreData => ({
   queue: { items: [], paused: {}, skipped: [], finished: [] },
   team: { folder: '', name: '', memberId: randomUUID() },
   scenarios: { items: [], modules: [], reviews: [] },
+  perfChecks: {},
 });
 
 /** Same module and title (ignoring case and spaces): the same scenario, for an import that merges. */
@@ -363,6 +366,7 @@ export class Store {
       translating: 0, demo: false, setup: null, update: null,
       team: { folder: this.data.team.folder, name: this.data.team.name, ownFile: '', writtenAt: null, readAt: null, error: null, claims: [] },
       scenarios: this.data.scenarios,
+      perf: { running: null, problem: null, checks: this.data.perfChecks },
     };
   }
 
@@ -401,6 +405,13 @@ export class Store {
     this.data.scenarios = { ...this.data.scenarios, items };
     this.persist();
     return true;
+  }
+
+  /** Keeps the last 1-user check of a scenario, and drops those of scenarios that no longer exist. */
+  savePerfCheck(id: string, check: PerfCheck): void {
+    const ids = new Set(this.data.scenarios.items.map((s) => s.id));
+    this.data.perfChecks = Object.fromEntries(Object.entries({ ...this.data.perfChecks, [id]: check }).filter(([key]) => ids.has(key)));
+    this.persist();
   }
 
   /** The modules the scenarios must cover (the coverage map), without blanks or repeats. */
