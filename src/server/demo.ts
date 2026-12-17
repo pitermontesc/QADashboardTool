@@ -654,7 +654,7 @@ export const demoAssistant: AssistantRunner = async ({ context, messages, lang }
     };
   }
   if (wants && /regres/.test(ask)) {
-    return { reply: en ? 'I\'ll launch the regression. Confirm it below.' : 'Lanzo la regresión. Confírmala abajo.', actions: [{ type: 'run_regression', run: '' }] };
+    return { reply: en ? 'I\'ll launch the regression with a new test run. Confirm it below.' : 'Lanzo la regresión con un test run nuevo. Confírmala abajo.', actions: [{ type: 'run_regression', run: '' }] };
   }
   if (key && (wants || /orquest|orchestr/.test(ask))) {
     return {

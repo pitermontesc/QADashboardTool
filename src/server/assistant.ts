@@ -83,7 +83,7 @@ export function assistantContext(state: AppState, now = Date.now()) {
 
 const ACTIONS_DOC = `Actions (in "actions"; the app shows them and the user confirms them, you do not execute anything):
 - {"type":"run_smoke","site":"<id of one of sites>"}: launch the smoke with Claude on that site.
-- {"type":"run_regression","run":"<test run ID or link, or empty>"}: launch the regression (runs on regressionSite).
+- {"type":"run_regression","run":"<test run ID or link, or empty>"}: launch the regression (runs on regressionSite). With an empty run, a new test run is created in testomat.io with the whole regression suite (about 1,066 cases): say so in "reply", and that the user can give you an existing run instead. If the user names a run, always put it in "run". You cannot launch it in test mode (dry run): if they ask for that, do not propose this action and send them to the "Run regression" button on the dashboard ("Ejecutar regresión" when you reply in Spanish), which has that option.
 - {"type":"run_orchestrator","key":"AVM-123"}: validate a ticket with the QA orchestrator (only tickets with canRunOrchestrator true).
 - {"type":"create_run","run":{"date":"YYYY-MM-DD","typeId":"<id from testTypes>","title":"…","ticket":"","env":"…","result":"passed"|"failed"|"blocked"|"progress","passed":n|null,"failed":n|null,"blocked":n|null,"bugs":n|null,"minutes":n|null,"notes":"…"}}: create a test run record.
 - {"type":"post_jira_comment","automationId":"…"}: publish on Jira what a Claude run left ready (jiraComment.state "pending"): its QA comment, then its pendingSteps (transitions, assignments, TC board items).

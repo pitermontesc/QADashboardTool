@@ -31,6 +31,7 @@ const TEXT = {
     empty: 'Pregunta por tus registros, reportes y tickets, o pídele que lance algo. Lo que lance o publique te lo pide confirmar antes.',
     suggestions: ['¿Qué falló esta semana?', 'Resume el último reporte', '¿Qué tickets me faltan por probar?', 'Lanza el smoke en STG'],
     confirm: 'Confirmar', dismiss: 'Descartar', open: 'Abrir', done: 'Hecho', failed: 'No se pudo', dismissed: 'Descartada', running: 'En curso…',
+    newRun: 'Sin test run, se creará uno nuevo en testomat.io con toda la suite de regresión (unos 1,066 casos). Para usar uno que ya existe, descarta esto y dime su link o su ID.',
     retry: 'Reintentar', demo: 'En la demo el asistente está simulado: responde a unas pocas peticiones con los datos de ejemplo.',
     action: (a: AssistantAction, state: AppState): string => {
       switch (a.type) {
@@ -50,6 +51,7 @@ const TEXT = {
     empty: 'Ask about your runs, reports and tickets, or ask it to launch something. Anything it launches or posts asks for your confirmation first.',
     suggestions: ['What failed this week?', 'Summarize the latest report', 'Which tickets do I still need to test?', 'Launch the smoke test on STG'],
     confirm: 'Confirm', dismiss: 'Dismiss', open: 'Open', done: 'Done', failed: 'Failed', dismissed: 'Dismissed', running: 'Running…',
+    newRun: 'Without a test run, a new one is created in testomat.io with the whole regression suite (about 1,066 cases). To use an existing one, dismiss this and tell me its link or its ID.',
     retry: 'Retry', demo: 'In the demo the assistant is simulated: it answers a few requests with the sample data.',
     action: (a: AssistantAction, state: AppState): string => {
       switch (a.type) {
@@ -192,6 +194,9 @@ export function AssistantPanel({ state, messages, setMessages, onClose, onAction
                   </span>
                 ) : (
                   <span className="hint">{s === 'running' ? t.running : s === 'done' ? t.done : s === 'failed' ? t.failed : t.dismissed}</span>
+                )}
+                {s === 'pending' && action.type === 'run_regression' && !action.run && (
+                  <span className="assistant-action-warn text-warn">{t.newRun}</span>
                 )}
               </div>
             ))}

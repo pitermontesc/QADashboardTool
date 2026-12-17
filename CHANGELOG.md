@@ -6,6 +6,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - **The Performance suite is no longer empty when you highlight it.** Its card on the dashboard says how the last 1-user checks went and how many scenarios are checked, and has **Check all**. A run you log with that type, such as a load test, is shown apart.
+- **Run regression says what happens without a test run.** The dialog warns that a new one is created in testomat.io with the whole suite (about 1,066 cases), that test mode creates none and reads the most recent one, and that a pasted run is the one used. The assistant gives the same warning before you confirm, and sends you to the dialog for test mode. Creating the run needs `avm-qa-skills` 2.1.0.
 
 ### Fixed
 - The Performance card said that scenarios "are checked with 1 user" when they only can be.

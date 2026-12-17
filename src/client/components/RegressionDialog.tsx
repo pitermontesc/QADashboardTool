@@ -9,20 +9,24 @@ const TEXT = {
   es: {
     title: 'Ejecutar regresión', sub: (site: string) => `Corre Claude Code en segundo plano con el skill de regresión contra ${site}.`, close: 'Cerrar',
     run: 'Test run', optional: '(opcional)', placeholder: (host: string) => `https://app.${host}/projects/…/launch/… o #b333fb92`,
-    emptyHint: 'Si lo dejas vacío, el skill elige el test run que corresponda o reporta BLOCKED si no puede.',
+    emptyHint: 'Sin test run, se creará uno nuevo en testomat.io con toda la suite de regresión (unos 1,066 casos). Para continuar uno que ya existe, pega su link o su ID.',
+    emptyDryHint: 'Sin test run, el modo prueba lee el run de regresión más reciente y no crea ninguno. Si no hay ninguno, reporta BLOCKED.',
+    givenHint: 'Se usará este test run; no se creará otro.',
     invalid: (hosts: string) => `Pega el link del test run (${hosts}) o su ID (p. ej. #b333fb92).`,
     cancel: 'Cancelar', opening: 'Iniciando…', open: 'Ejecutar', openDry: 'Ejecutar en modo prueba',
     dryRun: 'Modo prueba: solo lectura en Jira y testomat.io',
-    dryRunHint: 'Valida los casos en el navegador como siempre, pero no crea el epic, las tareas, los bugs ni el comentario en Jira, y no marca resultados en testomat.io. El reporte queda en el dashboard y dice qué habría creado.',
+    dryRunHint: 'Valida los casos en el navegador como siempre, pero no crea el epic, las tareas, los bugs ni el comentario en Jira, y no crea test runs ni marca resultados en testomat.io. El reporte queda en el dashboard y dice qué habría creado.',
   },
   en: {
     title: 'Run regression', sub: (site: string) => `Runs Claude Code in the background with the regression skill against ${site}.`, close: 'Close',
     run: 'Test run', optional: '(optional)', placeholder: (host: string) => `https://app.${host}/projects/…/launch/… or #b333fb92`,
-    emptyHint: 'If you leave it empty, the skill picks the right test run or reports BLOCKED if it cannot.',
+    emptyHint: 'Without a test run, a new one is created in testomat.io with the whole regression suite (about 1,066 cases). To continue an existing one, paste its link or its ID.',
+    emptyDryHint: 'Without a test run, test mode reads the most recent regression run and creates none. If there is none, it reports BLOCKED.',
+    givenHint: 'This test run will be used; no other is created.',
     invalid: (hosts: string) => `Paste the test run link (${hosts}) or its ID (e.g. #b333fb92).`,
     cancel: 'Cancel', opening: 'Starting…', open: 'Run', openDry: 'Run in test mode',
     dryRun: 'Test mode: read-only in Jira and testomat.io',
-    dryRunHint: 'Validates the test cases in the browser as usual, but does not create the epic, tasks, bugs or comment in Jira, and does not mark results in testomat.io. The report stays in the dashboard and says what it would have created.',
+    dryRunHint: 'Validates the test cases in the browser as usual, but does not create the epic, tasks, bugs or comment in Jira, and does not create test runs or mark results in testomat.io. The report stays in the dashboard and says what it would have created.',
   },
 };
 
@@ -77,10 +81,14 @@ export function RegressionDialog({ qa, onLaunch, onClose }: RegressionDialogProp
             aria-invalid={!valid}
           />
         </label>
-        {valid ? (
-          <p className="hint">{t.emptyHint}</p>
-        ) : (
+        {!valid ? (
           <p className="hint text-bad">{t.invalid(qa.testRunHosts.join(', '))}</p>
+        ) : value ? (
+          <p className="hint">{t.givenHint}</p>
+        ) : dryRun ? (
+          <p className="hint">{t.emptyDryHint}</p>
+        ) : (
+          <p className="hint text-warn">{t.emptyHint}</p>
         )}
 
         <label className="check">

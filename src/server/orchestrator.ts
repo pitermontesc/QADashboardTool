@@ -17,7 +17,7 @@ export function orchestratorPrompt(key: string, site: QaSite, qa: QaConfig, extr
   return `${orchestratorCommand(key, site, qa, fullCoverage)}${extra}`;
 }
 
-/** Regression runner; without a test run, the skill picks the right one or reports BLOCKED. */
+/** Regression runner; without a test run, the skill creates one (in test mode it reads the most recent one). */
 export function regressionPrompt(run: string, qa: QaConfig, extra = '', dryRun = false): string {
   if (!isTestRunRef(run, qa.testRunHosts)) {
     throw new HttpError(400, `Invalid test run: paste its link (${qa.testRunHosts.join(', ') || 'no domains configured'}) or its ID (e.g. #b333fb92)`);
