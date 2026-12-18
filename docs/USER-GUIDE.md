@@ -349,7 +349,7 @@ The dashboard's **★ Regression** card has the **▷ Run regression** button. I
 
 > **Test mode.** Check **Test mode: read-only in Jira and testomat.io** in the dialog to try a regression without leaving anything behind: Claude validates the test cases in the browser as usual, but does not create the epic, suite tasks, bugs or summary comment in Jira, and does not create test runs or mark results in testomat.io. If you leave the test run empty, it reads the most recent regression run. The run is titled **Regression … (test mode)**, its report says so, lists the bugs without Jira keys and notes what it would have created; the app never offers a Jira comment for it. Its run is tagged **Test mode** in **Runs** and does not count in the dashboard's numbers: cases it did not run would otherwise pull the pass rate down.
 
-!["Run regression" dialog with test run #b333fb92, the test mode option and the prompt Claude will receive](img/19-regression-dialog.png)
+!["Run regression" dialog without a test run, with the warning that a new one is created in testomat.io, the test mode option and the prompt Claude will receive](img/19-regression-dialog.png)
 
 The button appears on any test type whose name contains "Regres" and that is marked with ★. The requirements are the same as for the orchestrator (section 4): Claude Code installed and the skill available. The app only accepts testomat.io links or run IDs (the accepted domains are configured in **Sites & skills**).
 

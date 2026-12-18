@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.37.0] - 2026-12-18
 
 ### Changed
 - **The Performance suite is no longer empty when you highlight it.** Its card on the dashboard says how the last 1-user checks went and how many scenarios are checked, and has **Check all**. A run you log with that type, such as a load test, is shown apart.
