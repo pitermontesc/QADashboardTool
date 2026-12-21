@@ -342,7 +342,7 @@ The dashboard's **★ Regression** card has the **▷ Run regression** button. I
 ![Smoke and Regression suite cards, still without runs, with the "Smoke on QA", "Smoke on STG" and "Run regression" buttons](img/18-suite-buttons.png)
 
 1. **Click "Run regression"** on the Regression card.
-2. **Paste the testomat.io test run**: the run link or its ID, for example `#b333fb92`. It is optional: if you leave it empty, the skill **creates a new test run** with the whole regression suite (about 1,066 cases), and the dialog warns you. To continue an existing run, paste its link or ID. Creating the run needs version 2.1.0 or later of the `avm-qa-skills` plugin. Below, you see the exact prompt Claude will receive.
+2. **Paste the testomat.io test run**: the run link or its ID, for example `#b333fb92`. It is optional: if you leave it empty, the skill **creates a new test run** with every case of the regression suite (more than 1,000, and the suite grows), and the dialog warns you. To continue an existing run, paste its link or ID. Creating the run needs version 2.1.0 or later of the `avm-qa-skills` plugin. Below, you see the exact prompt Claude will receive.
 3. Click **Run**. The app shows the notice **Regression running in the background** and the card button changes to **Running**.
 4. The skill validates the TCs in the browser, marks in testomat.io only the ones it executed (the rest stay Pending), documents the bugs, creates the Jira epic with its work items and ends with a **GO**, **GO W/C** or **NO-GO** verdict, or **BLOCKED** if TCs are left to execute.
 5. When it finishes, **Claude reports the result to the app** and the regression is logged automatically (see below).

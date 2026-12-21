@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- The regression warning said a new test run has about 1,066 cases. The suite has more (1,296 on December 18) and keeps growing, so the warning now says "more than 1,000".
+
 ## [1.37.0] - 2026-12-18
 
 ### Changed

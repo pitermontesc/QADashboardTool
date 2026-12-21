@@ -9,7 +9,7 @@ const TEXT = {
   es: {
     title: 'Ejecutar regresión', sub: (site: string) => `Corre Claude Code en segundo plano con el skill de regresión contra ${site}.`, close: 'Cerrar',
     run: 'Test run', optional: '(opcional)', placeholder: (host: string) => `https://app.${host}/projects/…/launch/… o #b333fb92`,
-    emptyHint: 'Sin test run, se creará uno nuevo en testomat.io con toda la suite de regresión (unos 1,066 casos). Para continuar uno que ya existe, pega su link o su ID.',
+    emptyHint: 'Sin test run, se creará uno nuevo en testomat.io con todos los casos de la suite de regresión (más de 1,000). Para continuar uno que ya existe, pega su link o su ID.',
     emptyDryHint: 'Sin test run, el modo prueba lee el run de regresión más reciente y no crea ninguno. Si no hay ninguno, reporta BLOCKED.',
     givenHint: 'Se usará este test run; no se creará otro.',
     invalid: (hosts: string) => `Pega el link del test run (${hosts}) o su ID (p. ej. #b333fb92).`,
@@ -20,7 +20,7 @@ const TEXT = {
   en: {
     title: 'Run regression', sub: (site: string) => `Runs Claude Code in the background with the regression skill against ${site}.`, close: 'Close',
     run: 'Test run', optional: '(optional)', placeholder: (host: string) => `https://app.${host}/projects/…/launch/… or #b333fb92`,
-    emptyHint: 'Without a test run, a new one is created in testomat.io with the whole regression suite (about 1,066 cases). To continue an existing one, paste its link or its ID.',
+    emptyHint: 'Without a test run, a new one is created in testomat.io with every case of the regression suite (more than 1,000). To continue an existing one, paste its link or its ID.',
     emptyDryHint: 'Without a test run, test mode reads the most recent regression run and creates none. If there is none, it reports BLOCKED.',
     givenHint: 'This test run will be used; no other is created.',
     invalid: (hosts: string) => `Paste the test run link (${hosts}) or its ID (e.g. #b333fb92).`,
