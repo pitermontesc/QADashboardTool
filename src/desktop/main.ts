@@ -1,4 +1,4 @@
-import { BrowserWindow, Menu, app, dialog, nativeTheme, safeStorage, shell, type MenuItemConstructorOptions } from 'electron';
+import { BrowserWindow, Menu, app, dialog, nativeTheme, powerSaveBlocker, safeStorage, shell, type MenuItemConstructorOptions } from 'electron';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { APP_NAME, DEFAULT_PORT, HOST, defaultDataDir, startServer } from '../server/start.js';
@@ -81,6 +81,23 @@ async function existingAppServes(): Promise<boolean> {
   }
 }
 
+/**
+ * While a Claude run, the queue or a performance check is in progress, the Mac does not go to sleep on
+ * its own: a sleep pauses the run and, on waking, the check counts the pause as a timeout (it cancelled
+ * a whole Check all on 2026-12-21). The screen can still turn off, and closing the lid still sleeps it.
+ */
+let sleepBlock: number | null = null;
+function keepAwake(busy: boolean): void {
+  if (busy && sleepBlock === null) {
+    sleepBlock = powerSaveBlocker.start('prevent-app-suspension');
+    log.info('power.keep-awake');
+  } else if (!busy && sleepBlock !== null) {
+    powerSaveBlocker.stop(sleepBlock);
+    sleepBlock = null;
+    log.info('power.allow-sleep');
+  }
+}
+
 /** Starts the server or reuses one already running (two servers on the same file would overwrite each other). */
 async function ensureServer(): Promise<void> {
   try {
@@ -90,7 +107,7 @@ async function ensureServer(): Promise<void> {
       encrypt: (text: string) => safeStorage.encryptString(text),
       decrypt: (data: Buffer) => safeStorage.decryptString(data),
     };
-    await startServer({ port: PORT, dataDir: defaultDataDir(), clientDir: path.join(app.getAppPath(), 'dist/client'), appOptions: { secrets } });
+    await startServer({ port: PORT, dataDir: defaultDataDir(), clientDir: path.join(app.getAppPath(), 'dist/client'), appOptions: { secrets, onBusyChange: keepAwake } });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE' && (await existingAppServes())) return;
     throw err;

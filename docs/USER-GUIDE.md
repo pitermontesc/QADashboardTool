@@ -527,7 +527,7 @@ The **Scenarios** view (`⌘5`) keeps the critical and main flows of the app und
 
 **Check with 1 user.** A **Read** scenario marked **Scripted**, with its script in `performance/`, has a **Check** button in its row. It checks sign-in and then runs the script with 1 user for a minute: about 2 minutes in all, and you can keep using the app. It only reads, and it is not a load test.
 
-- **Check all** runs every scenario in the list that can be checked, one after another, and says about how long it takes. Filter first (by module, priority or tile) to check only some of them.
+- **Check all** runs every scenario in the list that can be checked, one after another, and says about how long it takes. Filter first (by module, priority or tile) to check only some of them. While checks or Claude runs are in progress, the app keeps the Mac from going to sleep on its own; the screen can still turn off. Closing the lid still puts it to sleep, so keep it open.
 - While it runs, a bar that stays in view says which scenario it is on and how long is left. **Stop** in a row ends only that check; **Remove** takes a waiting one out of the line; **Stop all** ends everything. A check that is stopped saves nothing, and closing the app stops them too. A notice tells you when they end.
 - Open a scenario to see the result: first whether every call answers, then each call with its time against the limit, the failing ones first with what they answered. **Slow** marks a call that went over the limit at least once. The limit is the one in the scenario's **SLA** ("p95 < 5 s"), or 2 s if it names none.
 ![An open scenario: the 3 calls answer and one is slow, with its times against the limit, what the user does and the data for the performance test](img/28-scenario-result.png)

@@ -5,6 +5,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **The Mac no longer goes to sleep in the middle of a check or a Claude run.** While checks, Claude runs or the queue are in progress, the app keeps the Mac awake; the screen can still turn off. On battery, a sleep used to cancel a whole **Check all**, because on waking the check counted the pause as a timeout. Closing the lid still puts the Mac to sleep.
 - The regression warning said a new test run has about 1,066 cases. The suite has more (1,296 on December 18) and keeps growing, so the warning now says "more than 1,000".
 
 ## [1.37.0] - 2026-12-18

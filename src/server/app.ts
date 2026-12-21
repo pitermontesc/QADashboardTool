@@ -76,6 +76,13 @@ export interface AppOptions {
   version?: string;
   /** Wait before the first update check (default 10 s, so it never slows down the start). */
   firstUpdateCheckMs?: number;
+  /**
+   * Told when the app starts or stops having work in progress (a Claude run, the queue, a performance
+   * check, a translation), checked every few seconds. The desktop app uses it to keep the Mac awake.
+   */
+  onBusyChange?: (busy: boolean) => void;
+  /** How often the work in progress is checked for `onBusyChange` (default 5 s). */
+  busyCheckMs?: number;
   /** Encrypts the saved site passwords (the desktop app gives one backed by the macOS Keychain); without it none is kept. */
   secrets?: SecretBox;
   /** Signs in to a site in Chrome; injectable so the tests never touch Chrome. */
@@ -734,6 +741,23 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   translateScenarios(lang());
 
   const fullState = () => ({ ...store.getState(), translating: translating.size, demo: options.demo === true, setup: currentSetup(), update: currentUpdate(), team: teamState(), perf: perfState() });
+
+  /** Whether anything is in progress or waiting: a Claude run, the queue, a performance check or a translation. */
+  const isBusy = (): boolean => {
+    const { automations, queue } = store.getState();
+    return automations.some((a) => a.finishedAt === null) || queue.items.length > 0 || perfRunning !== null || perfWaiting.length > 0 || translating.size > 0;
+  };
+  const { onBusyChange } = options;
+  if (onBusyChange) {
+    let busy = false;
+    const timer = setInterval(() => {
+      const now = isBusy();
+      if (now === busy) return;
+      busy = now;
+      onBusyChange(busy);
+    }, options.busyCheckMs ?? 5000);
+    timer.unref();
+  }
 
   /** Nothing may be running or queued while the data is replaced: their results would land in the other data. */
   const assertIdle = (): void => {
