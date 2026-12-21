@@ -1,4 +1,4 @@
-import { PERF_SLA_MS, perfPlan } from './scenarios.js';
+import { PERF_SLA_MS, perfPlan, perfWrites } from './scenarios.js';
 import type { PerfCall, PerfCheck, PerfProblem, PerfState, Scenario } from './types.js';
 
 /** What the last 1-user check of a scenario says; `none` when the app cannot check it (no script, or it writes). */
@@ -19,6 +19,8 @@ export function perfLimitMs(sla: string): number {
 export interface PerfSummary {
   status: PerfStatus;
   plan: string | null;
+  /** Its script writes on the test environment: checked only alone, after confirming it. */
+  writes: boolean;
   limitMs: number;
   /** The last result, if it is of the scenario's current script. */
   check: PerfCheck | null;
@@ -41,7 +43,7 @@ export function perfSummary(s: Scenario, perf: Pick<PerfState, 'checks' | 'probl
   const slow = check?.calls.filter((c) => isSlow(c, limitMs)).length ?? 0;
   const worstMs = check?.calls.length ? Math.max(...check.calls.map((c) => c.maxMs)) : null;
   const status: PerfStatus = plan === null || !perf ? 'none' : problem ? 'problem' : !check ? 'unchecked' : failing > 0 ? 'fail' : slow > 0 ? 'slow' : 'ok';
-  return { status, plan, limitMs, check, problem, failing, slow, worstMs };
+  return { status, plan, writes: perfWrites(s), limitMs, check, problem, failing, slow, worstMs };
 }
 
 export const isSlow = (c: PerfCall, limitMs: number): boolean => c.failed === 0 && c.maxMs > limitMs;
@@ -88,7 +90,7 @@ export interface PerfOverview {
   counts: Record<PerfStatus, number>;
   /** What needs a look: failing first, then the ones without a result, then the slow ones; the slowest first in each. */
   attention: { scenario: Scenario; summary: PerfSummary }[];
-  /** Scenarios a "Check all" would add: checkable, and neither running nor waiting. */
+  /** Scenarios a "Check all" would add: checkable, reading only, and neither running nor waiting. */
   ready: { id: string; plan: string }[];
   /** When the last check ended; null when there is none. */
   lastAt: number | null;
@@ -105,7 +107,7 @@ export function perfOverview(items: readonly Scenario[], perf: PerfState | undef
     counts,
     attention: all.filter(({ summary }) => rank(summary.status) >= 0)
       .sort((a, b) => rank(a.summary.status) - rank(b.summary.status) || (b.summary.worstMs ?? 0) - (a.summary.worstMs ?? 0)),
-    ready: all.flatMap(({ scenario: { id }, summary: { plan } }) => (plan && perf && perf.running?.scenarioId !== id && !perf.waiting.includes(id) ? [{ id, plan }] : [])),
+    ready: all.flatMap(({ scenario: { id }, summary: { plan, writes } }) => (plan && !writes && perf && perf.running?.scenarioId !== id && !perf.waiting.includes(id) ? [{ id, plan }] : [])),
     lastAt: times.length ? Math.max(...times) : null,
   };
 }

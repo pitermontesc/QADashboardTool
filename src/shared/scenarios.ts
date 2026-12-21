@@ -190,10 +190,13 @@ export function scenariosCsvRows(items: readonly Scenario[]): Array<Array<string
 export const PERF_SLA_MS = 2000;
 
 /**
- * The JMeter plan a scenario can be checked with, from its script path (performance/parts/part-list.jmx →
- * part-list); null if it has none. Scenarios that write are never checked from the app.
+ * The JMeter plan a scenario can be checked with, from its finished script's path (performance/parts/part-list.jmx →
+ * part-list); null if it has none. A scenario that writes has one too, but see `perfWrites`.
  */
-export function perfPlan(s: Pick<ScenarioInput, 'kind' | 'coverage' | 'script'>): string | null {
-  if (s.kind !== 'read' || s.coverage !== 'scripted') return null;
+export function perfPlan(s: Pick<ScenarioInput, 'coverage' | 'script'>): string | null {
+  if (s.coverage !== 'scripted') return null;
   return /^performance\/[a-z0-9-]+\/([a-z0-9][a-z0-9-]*)\.jmx$/.exec(s.script.trim())?.[1] ?? null;
 }
+
+/** A scenario whose script writes on the test environment: it is checked alone, after the QA confirms it, and never by "Check all". */
+export const perfWrites = (s: Pick<ScenarioInput, 'kind'>): boolean => s.kind === 'write';

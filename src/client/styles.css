@@ -774,6 +774,11 @@ dialog.wide{width:min(860px,96vw)}
 .perf .perf-problem{margin-top:12px;padding:10px 12px;border-radius:var(--radius-sm);background:var(--warn-bg)}
 .perf-problem>.icon{color:var(--warn);margin-top:2px}
 .perf-problem p{margin:0;max-width:90ch}
+.perf-confirm{margin-top:12px;padding:12px 14px;border-radius:var(--radius-sm);background:var(--warn-bg);font-size:13.5px}
+.perf-confirm p{margin:0 0 6px;max-width:90ch}
+.perf-confirm p:first-child{display:flex;align-items:center;gap:8px}
+.perf-confirm p:first-child>.icon{color:var(--warn)}
+.perf-confirm .btn-row{margin-top:10px}
 .perf-problem .hint{margin-top:4px}
 .perf-command{display:flex;align-items:center;gap:8px;margin-top:8px!important}
 .perf-command code{padding:5px 10px;border-radius:6px;background:var(--panel);border:1px solid var(--line);font-size:12.5px;user-select:all}

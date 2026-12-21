@@ -14,6 +14,11 @@ const TEXT = {
   es: {
     title: 'Comprobación con 1 usuario',
     hint: 'Corre el script de este escenario con 1 usuario durante 1 minuto, después de comprobar el inicio de sesión. Dice si cada llamada responde y cuánto tarda. Solo lee y no es una prueba de carga.',
+    hintWrites: 'Corre el script de este escenario una vez con 1 usuario, después de comprobar el inicio de sesión, y dice si cada llamada responde y cuánto tarda. Escribe en el ambiente de prueba: lo confirmas cada vez, y la comprobación de todos nunca lo incluye.',
+    runOnce: 'Comprobar una vez con 1 usuario',
+    confirmTitle: 'Esta comprobación escribe en el ambiente de prueba',
+    confirmText: 'El script hace una vez, con 1 usuario, lo que hace este escenario, y lo que crea o cambia se queda ahí: la app no lo deshace.',
+    confirmData: 'Datos de prueba', confirmRun: 'Correrlo una vez', confirmCancel: 'Cancelar',
     run: 'Comprobar con 1 usuario', again: 'Comprobar otra vez', stop: 'Detener', stopping: 'Deteniendo…', cancel: 'Quitar de la espera',
     running: 'Comprobando… Puedes seguir usando la app.',
     waiting: 'Esperando su turno: se comprueba un escenario a la vez.',
@@ -42,11 +47,18 @@ const TEXT = {
       'sign-in': { text: 'El inicio de sesión falla, así que el script no se corrió: insistir podría bloquear al usuario de prueba. Revisa el usuario y la contraseña en performance/work-orders/users.csv.' },
       timeout: { text: 'Tardó demasiado y se detuvo. Comprueba que el ambiente de prueba responde e inténtalo otra vez.' },
       failed: { text: 'El script terminó con un error. Comprueba que tu copia de performance/ está actualizada e inténtalo otra vez.' },
+      blocked: { text: 'Los scripts todavía no corren este desde la app: lo que hace no se puede deshacer y el equipo no lo ha aprobado. Si ya lo aprobó, actualiza tu copia de performance/.' },
+      writes: { text: 'Este script escribe en el ambiente de prueba, pero su escenario es de lectura, así que no se corrió. Cambia el tipo del escenario a Escritura: así confirmas cada comprobación.' },
     } satisfies Record<PerfProblem, { text: string; command?: string }> as Record<PerfProblem, { text: string; command?: string }>,
   },
   en: {
     title: '1-user check',
     hint: 'Runs this scenario\'s script with 1 user for 1 minute, after checking sign-in. It tells whether every call answers and how long it takes. It only reads, and it is not a load test.',
+    hintWrites: 'Runs this scenario\'s script once with 1 user, after checking sign-in, and tells whether every call answers and how long it takes. It writes on the test environment: you confirm each time, and Check all never includes it.',
+    runOnce: 'Check once with 1 user',
+    confirmTitle: 'This check writes on the test environment',
+    confirmText: 'The script does what this scenario does once, with 1 user, and what it creates or changes stays there: the app does not undo it.',
+    confirmData: 'Test data', confirmRun: 'Run it once', confirmCancel: 'Cancel',
     run: 'Check with 1 user', again: 'Check again', stop: 'Stop', stopping: 'Stopping…', cancel: 'Take out of the line',
     running: 'Checking… You can keep using the app.',
     waiting: 'Waiting for its turn: scenarios are checked one at a time.',
@@ -75,6 +87,8 @@ const TEXT = {
       'sign-in': { text: 'Sign-in fails, so the script was not run: insisting could lock the test user. Check the username and the password in performance/work-orders/users.csv.' },
       timeout: { text: 'It took too long and was stopped. Check that the test environment answers and try again.' },
       failed: { text: 'The script ended with an error. Check that your copy of performance/ is up to date and try again.' },
+      blocked: { text: 'The scripts do not run this one from the app yet: what it does cannot be undone, and the team has not agreed to it. If they have since, update your copy of performance/.' },
+      writes: { text: 'This script writes on the test environment, but its scenario is a read one, so it was not run. Change the scenario\'s type to Write: then you confirm each check.' },
     } satisfies Record<PerfProblem, { text: string; command?: string }> as Record<PerfProblem, { text: string; command?: string }>,
   },
 };
@@ -89,13 +103,17 @@ interface PerfCheckPanelProps {
   onStop: () => Promise<void>;
 }
 
-/** Runs the scenario's script with 1 user and shows the last result. Nothing for a scenario that cannot be checked. */
+/**
+ * Runs the scenario's script with 1 user and shows the last result. Nothing for a scenario that cannot be checked.
+ * One that writes on the test environment runs only once the QA confirms it, each time.
+ */
 export function PerfCheckPanel({ scenario, perf, onCheck, onStop }: PerfCheckPanelProps) {
   const lang = useLang();
   const t = useText(TEXT);
   const now = useNow();
   const [all, setAll] = useState(false);
-  const { plan, limitMs, check, problem, failing, slow, worstMs } = perfSummary(scenario, perf);
+  const [confirming, setConfirming] = useState(false);
+  const { plan, writes, limitMs, check, problem, failing, slow, worstMs } = perfSummary(scenario, perf);
   if (!plan) return null;
   const running = perf.running?.scenarioId === scenario.id;
   const waiting = perf.waiting.includes(scenario.id);
@@ -123,15 +141,30 @@ export function PerfCheckPanel({ scenario, perf, onCheck, onStop }: PerfCheckPan
         ) : (
           <div className="perf-intro">
             <b>{t.title}</b>
-            <p className="hint">{t.hint}</p>
+            <p className="hint">{writes ? t.hintWrites : t.hint}</p>
           </div>
         )}
         {running || waiting ? (
           <StopButton label={running ? t.stop : t.cancel} onStop={onStop} />
         ) : (
-          <button className={`btn small${check ? '' : ' primary'}`} onClick={onCheck}><Icon name="gauge" size={13} /> {check ? t.again : t.run}</button>
+          !confirming && (
+            <button className={`btn small${check ? '' : ' primary'}`} onClick={writes ? () => setConfirming(true) : onCheck}>
+              <Icon name="gauge" size={13} /> {check ? t.again : writes ? t.runOnce : t.run}
+            </button>
+          )
         )}
       </div>
+      {confirming && !running && !waiting && (
+        <div className="perf-confirm" role="alertdialog" aria-label={t.confirmTitle}>
+          <p><Icon name="alert" size={15} /> <b>{t.confirmTitle}</b></p>
+          <p>{t.confirmText}</p>
+          {scenario.testData && <p className="hint"><b>{t.confirmData}:</b> {scenario.testData}</p>}
+          <div className="btn-row">
+            <button className="btn small primary" onClick={() => { setConfirming(false); onCheck(); }}>{t.confirmRun}</button>
+            <button className="btn small" onClick={() => setConfirming(false)}>{t.confirmCancel}</button>
+          </div>
+        </div>
+      )}
       {/* The banner on top has the progress bar. */}
       {running && <p className="perf-waiting hint" role="status"><span className="spinner" /> {t.running}</p>}
       {waiting && <p className="perf-waiting hint" role="status"><Icon name="clock" size={14} /> {t.waiting}</p>}

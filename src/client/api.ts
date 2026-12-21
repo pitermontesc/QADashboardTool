@@ -40,7 +40,8 @@ export const api = {
   createScenario: (input: ScenarioInput) => request<Scenario>('POST', '/api/scenarios', input),
   updateScenario: (id: string, input: ScenarioInput) => request<Scenario>('PUT', `/api/scenarios/${encodeURIComponent(id)}`, input),
   deleteScenario: (id: string) => request<void>('DELETE', `/api/scenarios/${encodeURIComponent(id)}`),
-  checkScenarios: (ids: string[]) => request<PerfState>('POST', '/api/scenario-checks', { ids }),
+  /** `writes`: the QA confirmed that the one scenario asked for may write on the test environment. */
+  checkScenarios: (ids: string[], writes = false) => request<PerfState>('POST', '/api/scenario-checks', writes ? { ids, writes: true } : { ids }),
   /** One scenario's check, or all of them. */
   stopScenarioChecks: (id?: string) => request<PerfState>('DELETE', `/api/scenario-checks${id ? `/${encodeURIComponent(id)}` : ''}`),
   saveScenarioModules: (modules: string[]) => request<ScenariosState>('PUT', '/api/scenario-modules', { modules }),

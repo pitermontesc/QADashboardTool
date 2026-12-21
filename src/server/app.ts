@@ -8,7 +8,7 @@ import { translateError } from './i18n.js';
 import { addDays, toYmd } from '../shared/dates.js';
 import { LANGUAGES } from '../shared/types.js';
 import type { Automation, AutomationDetails, AutomationKind, JiraStep, Lang, PerfState, QueueItem, ReleaseInfo, Scenario, TeamMember, TeamState, TeamView, UpdateState } from '../shared/types.js';
-import { perfPlan, scenarioText, translationFits } from '../shared/scenarios.js';
+import { perfPlan, perfWrites, scenarioText, translationFits } from '../shared/scenarios.js';
 import { stopsRound } from '../shared/perf.js';
 import { runPerfCheck, type PerfChecker, type PerfHandle } from './perfCheck.js';
 import { SKILL_KINDS, checkSkill, launchBlocker, probeSetup, profileFacts, readyFacts, setupState, skillOf, type SetupFacts, type SetupProbe, type SkillRename } from './setup.js';
@@ -510,6 +510,8 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   const checkPlan: PerfChecker = options.perfCheck ?? (options.launchClaude ? () => ({ done: Promise.resolve({ problem: 'no-folder' }), stop: () => undefined }) : runPerfCheck);
   let perfRunning: { scenarioId: string; startedAt: number; handle: PerfHandle; stopped: boolean } | null = null;
   let perfWaiting: string[] = [];
+  /** Scenarios that write, waiting with the QA's OK. A scenario that became a write one while it waited has none, and does not run. */
+  let perfConfirmed = new Set<string>();
   let perfRound: PerfState['round'] = null;
   let perfProblems: PerfState['problems'] = {};
   const perfState = (): PerfState => ({
@@ -519,8 +521,9 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     problems: perfProblems,
     checks: store.getState().perf.checks,
   });
+  const scenarioOf = (id: string) => store.getState().scenarios.items.find((s) => s.id === id);
   const planOf = (id: string): string | null => {
-    const scenario = store.getState().scenarios.items.find((s) => s.id === id);
+    const scenario = scenarioOf(id);
     return scenario ? perfPlan(scenario) : null;
   };
 
@@ -530,13 +533,16 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     const id = perfWaiting[0];
     if (id === undefined) return;
     perfWaiting = perfWaiting.slice(1);
-    const plan = planOf(id);
+    const scenario = scenarioOf(id);
+    const plan = scenario ? perfPlan(scenario) : null;
+    const writes = !!scenario && perfWrites(scenario);
+    const confirmed = perfConfirmed.delete(id);
     // Deleted or changed while it waited.
-    if (!plan) {
+    if (!plan || (writes && !confirmed)) {
       leaveRound([id]);
       return nextCheck();
     }
-    const run = { scenarioId: id, startedAt: Date.now(), handle: checkPlan(plan), stopped: false };
+    const run = { scenarioId: id, startedAt: Date.now(), handle: checkPlan(plan, writes), stopped: false };
     perfRunning = run;
     log.info('perf.start', { plan, waiting: perfWaiting.length });
     void run.handle.done
@@ -562,6 +568,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   };
   const leaveRound = (ids: readonly string[]): void => {
     perfWaiting = perfWaiting.filter((x) => !ids.includes(x));
+    perfConfirmed = new Set([...perfConfirmed].filter((x) => !ids.includes(x)));
     if (perfRound) perfRound = { ...perfRound, ids: perfRound.ids.filter((x) => !ids.includes(x)) };
   };
   const stopRunning = (): void => {
@@ -571,10 +578,13 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   };
 
   api.post('/scenario-checks', (req, res) => {
-    const ids = [...new Set(scenarioChecksSchema.parse(req.body).ids)];
+    const body = scenarioChecksSchema.parse(req.body);
+    const ids = [...new Set(body.ids)];
     const known = new Set(store.getState().scenarios.items.map((s) => s.id));
     if (ids.some((id) => !known.has(id))) throw new HttpError(404, 'That scenario no longer exists');
-    if (ids.some((id) => planOf(id) === null)) throw new HttpError(400, 'Only a read scenario with its JMeter script in performance/ can be checked');
+    if (ids.some((id) => planOf(id) === null)) throw new HttpError(400, 'Only a scenario with its finished JMeter script in performance/ can be checked');
+    const writing = ids.filter((id) => perfWrites(scenarioOf(id)!));
+    if (writing.length > 0 && (ids.length > 1 || body.writes !== true)) throw new HttpError(400, 'A scenario that writes on the test environment is checked alone, and only once the QA confirms it');
     if (!perfRunning) {
       perfRound = { startedAt: Date.now(), ids: [] };
       perfProblems = {};
@@ -583,6 +593,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     perfRound = { startedAt: perfRound?.startedAt ?? Date.now(), ids: [...(perfRound?.ids ?? []).filter((id) => !added.includes(id)), ...added] };
     perfProblems = Object.fromEntries(Object.entries(perfProblems).filter(([id]) => !added.includes(id)));
     perfWaiting = [...perfWaiting, ...added];
+    for (const id of writing) if (added.includes(id)) perfConfirmed.add(id);
     nextCheck();
     res.status(202).json(perfState());
   });

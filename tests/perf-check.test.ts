@@ -12,7 +12,8 @@ import { startServer } from './helpers';
  * from the app, one or several at once; they run one at a time and the rest wait in line. The last result of
  * each scenario is kept; a check that could not run says why and leaves that result alone; a stopped one
  * leaves nothing. A problem that every other check would hit too (test user, JMeter, environment) ends the
- * round; one of a single script does not. A scenario that writes is never run.
+ * round; one of a single script does not. A scenario that writes (v1.39.0) runs only alone and once the QA
+ * confirms it, and its script is told that it may write.
  */
 const scenario = (extra: Partial<ScenarioInput> = {}): ScenarioInput => ({
   module: 'Parts', title: 'Open the part list', priority: 'critical', kind: 'read', goal: '', preconditions: '', steps: [], requests: [],
@@ -21,9 +22,9 @@ const scenario = (extra: Partial<ScenarioInput> = {}): ScenarioInput => ({
 const call = (name: string, extra: Partial<PerfCall> = {}): PerfCall => ({ name, times: 8, failed: 0, medianMs: 150, maxMs: 200, referenceMs: 160, kb: 2, why: '', ...extra });
 
 describe('the plan of a scenario', () => {
-  it('comes from its script, only for a finished script of a read scenario', () => {
+  it('comes from its script, only for a finished script', () => {
     expect(perfPlan(scenario())).toBe('part-list');
-    expect(perfPlan(scenario({ kind: 'write' }))).toBeNull();
+    expect(perfPlan(scenario({ kind: 'write' }))).toBe('part-list');
     expect(perfPlan(scenario({ coverage: 'in-progress' }))).toBeNull();
     for (const script of ['', 'https://example.com/part-list.jmx', 'performance/parts/part-list.js', 'performance/../../part-list.jmx', 'performance/parts/--users.jmx', 'performance/parts/a b.jmx']) {
       expect(perfPlan(scenario({ script })), script).toBeNull();
@@ -34,14 +35,18 @@ describe('the plan of a scenario', () => {
 describe('1-user check (API)', () => {
   let srv: Awaited<ReturnType<typeof startServer>>;
   let started: string[];
+  /** Whether each check started was allowed to write. */
+  let writes: boolean[];
   let stopped: number;
   let finish: (outcome: PerfOutcome) => void;
   beforeEach(async () => {
     started = [];
+    writes = [];
     stopped = 0;
     srv = await startServer({
-      perfCheck: (plan) => {
+      perfCheck: (plan, allowed) => {
         started.push(plan);
+        writes.push(allowed === true);
         return { done: new Promise((resolve) => (finish = resolve)), stop: () => { stopped++; finish({ problem: 'failed' }); } };
       },
     });
@@ -88,9 +93,36 @@ describe('1-user check (API)', () => {
     expect(end.round.ids).toEqual([a, b, c]);
   });
 
-  it('never runs a scenario that writes, has no finished script or does not exist, nor the others asked for with it', async () => {
+  it('runs a scenario that writes only alone and confirmed, and tells its script that it may write', async () => {
     const readable = await add();
-    for (const extra of [{ kind: 'write' }, { coverage: 'in-progress' }, { script: 'https://example.com/x.jmx' }] as Partial<ScenarioInput>[]) {
+    const writing = await add({ title: 'Create a part', kind: 'write', script: 'performance/x/create.jmx' });
+    expect((await check(writing)).status).toBe(400);
+    expect((await srv.call('POST', '/api/scenario-checks', { ids: [readable, writing], writes: true })).status).toBe(400);
+    expect((await srv.call('POST', '/api/scenario-checks', { ids: [writing], writes: 'yes' })).status).toBe(400);
+    expect(started).toEqual([]);
+    expect((await srv.call('POST', '/api/scenario-checks', { ids: [writing], writes: true })).status).toBe(202);
+    finish(good);
+    await ended();
+    await check(readable);
+    finish(good);
+    await ended();
+    expect(started).toEqual(['create', 'part-list']);
+    expect(writes).toEqual([true, false]);
+  });
+
+  it('a scenario that becomes one that writes while it waits is not run: nobody confirmed it', async () => {
+    const [a, b] = await addThree();
+    await check(a, b);
+    await srv.call('PUT', `/api/scenarios/${b}`, scenario({ title: 'S1', kind: 'write', script: 'performance/x/plan-1.jmx' }));
+    finish(good);
+    await ended();
+    expect(started).toEqual(['plan-0']);
+    expect((await perf()).round.ids).toEqual([a]);
+  });
+
+  it('never runs a scenario that has no finished script or does not exist, nor the others asked for with it', async () => {
+    const readable = await add();
+    for (const extra of [{ coverage: 'in-progress' }, { script: 'https://example.com/x.jmx' }] as Partial<ScenarioInput>[]) {
       expect((await check(readable, await add(extra))).status).toBe(400);
     }
     expect((await check(readable, 'nope')).status).toBe(404);
@@ -175,6 +207,8 @@ describe('what the script prints', () => {
     expect(readPerfResult('login', print({ ...signIn, ok: false, problem: 'the app was never called: there was no token' }))).toEqual({ problem: 'sign-in' });
     expect(readPerfResult('part-list', print(signIn, { name: 'part-list', ok: false, problem: 'JMeter did not finish in time', calls: [] }))).toEqual({ problem: 'failed' });
     expect(readPerfResult('part-list', JSON.stringify({ error: 'no-users', message: 'No users file' }))).toEqual({ problem: 'no-users' });
+    expect(readPerfResult('wo-close', JSON.stringify({ error: 'blocked', message: 'cannot be undone' }))).toEqual({ problem: 'blocked' });
+    expect(readPerfResult('wo-create', JSON.stringify({ error: 'writes', message: 'name it alone, with --writes' }))).toEqual({ problem: 'writes' });
     expect(readPerfResult('part-list', JSON.stringify({ error: 'something new', message: '' }))).toEqual({ problem: 'failed' });
     for (const text of ['', 'Traceback…', '{}']) expect(readPerfResult('part-list', text)).toEqual({ problem: 'failed' });
   });
@@ -203,6 +237,14 @@ assert sys.argv[1:] == ['part-list', '--json'], sys.argv
 print(json.dumps({'ok': True, 'plans': [{'name': 'part-list', 'ok': True, 'problem': '', 'calls': [
   {'name': 'GET /api/parts/', 'group': False, 'times': 8, 'failed': 0, 'medianMs': 150, 'maxMs': 200, 'referenceMs': 160, 'kb': 2, 'why': ''}]}]}))`));
     expect(await runPerfCheck('part-list').done).toEqual({ ok: true, calls: [call('GET /api/parts/')] });
+  });
+
+  it('lets a plan that writes do it only when told so', async () => {
+    vi.stubEnv('QA_DASH_PERF', folder(`import json, sys
+assert sys.argv[1:] == ['wo-create', '--json', '--writes'], sys.argv
+print(json.dumps({'ok': True, 'plans': [{'name': 'wo-create', 'ok': True, 'problem': '', 'calls': [
+  {'name': 'POST /api/work-order-details/create/', 'group': False, 'times': 1, 'failed': 0, 'medianMs': 150, 'maxMs': 200, 'referenceMs': 160, 'kb': 2, 'why': ''}]}]}))`));
+    expect(await runPerfCheck('wo-create', true).done).toMatchObject({ ok: true, calls: [{ name: 'POST /api/work-order-details/create/', times: 1 }] });
   });
 
   it('when stopped, the script can still clean up what it left', async () => {

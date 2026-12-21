@@ -100,7 +100,10 @@ describe('Scenarios view (UI)', () => {
     const item = (id: string, title: string, extra: Partial<Scenario> = {}): Scenario => ({
       ...input('Parts', title), id, createdAt: 1, updatedAt: 1, lang: 'en', translations: {}, coverage: 'scripted', script: `performance/parts/${id}.jmx`, ...extra,
     });
-    const items = [item('good', 'Open the parts'), item('broken', 'Open a part'), item('new', 'Search parts'), item('writes', 'Create a part', { kind: 'write' })];
+    const items = [
+      item('good', 'Open the parts'), item('broken', 'Open a part'), item('new', 'Search parts'), item('writes', 'Create a part', { kind: 'write' }),
+      item('draft', 'Close a part order', { kind: 'write', coverage: 'in-progress' }),
+    ];
     const result = (plan: string, c: PerfCall) => ({ plan, startedAt: 1, finishedAt: 2, ok: !c.failed, calls: [c] });
     const perf: PerfState = { running: null, waiting: [], round: null, problems: {}, checks: { good: result('good', call()), broken: result('broken', call({ failed: 8, why: '500' })) } };
     const showChecks = (state: PerfState) => {
@@ -117,11 +120,11 @@ describe('Scenarios view (UI)', () => {
     it('counts the scenarios by result, and a tile shows only its own', () => {
       showChecks(perf);
       const tiles = within(screen.getByRole('group', { name: 'How the scenarios answer' }));
-      expect(tiles.getAllByRole('button').map((b) => b.textContent)).toEqual(['1FailingSome call fails', '0SlowOver their limit', '1Answer wellEverything in time', '1Not checkedReady to check', '1Not checkableNo script, or they write']);
+      expect(tiles.getAllByRole('button').map((b) => b.textContent)).toEqual(['1FailingSome call fails', '0SlowOver their limit', '1Answer wellEverything in time', '2Not checkedReady to check', '1Not checkableNo finished script']);
       fireEvent.click(tiles.getByRole('button', { name: /Failing/ }));
       expect(titles()).toEqual(['Open a part']);
       fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-      expect(titles()).toHaveLength(4);
+      expect(titles()).toHaveLength(5);
     });
 
     it('checks every scenario in the list that can be checked, or one from its row', async () => {
@@ -133,13 +136,26 @@ describe('Scenarios view (UI)', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Check: Open a part' }));
       await waitFor(() => expect(asked).toHaveLength(2));
       expect(asked[1]!.body).toEqual({ ids: ['broken'] });
-      expect(screen.queryByRole('button', { name: 'Check: Create a part' })).toBeNull();
+      // One that writes opens, so that it is confirmed there.
+      fireEvent.click(screen.getByRole('button', { name: 'Check: Create a part' }));
+      expect(screen.getByRole('button', { name: 'Check once with 1 user' })).toBeTruthy();
+      expect(asked).toHaveLength(2);
     });
 
     it('a scenario that cannot be checked says why when it is opened', () => {
       showChecks(perf);
-      fireEvent.click(screen.getByText('Create a part'));
-      expect(screen.getByText('This flow creates or changes data, so it is not checked from the app.')).toBeTruthy();
+      fireEvent.click(screen.getByText('Close a part order'));
+      expect(screen.getByText(/^This flow creates or changes data\. When its script is finished and the team agrees to run it/)).toBeTruthy();
+    });
+
+    it('a scenario that writes is checked from inside, once it is confirmed, and says so to the server', async () => {
+      const asked = showChecks(perf);
+      fireEvent.click(screen.getByRole('button', { name: 'Check: Create a part' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Check once with 1 user' }));
+      expect(asked).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Run it once' }));
+      await waitFor(() => expect(asked).toHaveLength(1));
+      expect(asked[0]).toMatchObject({ method: 'POST', path: '/api/scenario-checks', body: { ids: ['writes'], writes: true } });
     });
 
     it('shows how far the round is and stops all of it, or takes one out of the line', async () => {

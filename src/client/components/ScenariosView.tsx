@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { formatDmy } from '../../shared/dates';
 import { perfMinutes, perfSummary, type PerfStatus } from '../../shared/perf';
 import {
-  SCENARIO_REVIEW_DAYS, coverageByModule, reviewStatus, scenarioIn, scenariosCsvRows, scenariosMarkdown, sortScenarios, PRIORITY_LABEL,
+  SCENARIO_REVIEW_DAYS, coverageByModule, perfWrites, reviewStatus, scenarioIn, scenariosCsvRows, scenariosMarkdown, sortScenarios, PRIORITY_LABEL,
 } from '../../shared/scenarios';
 import { SCENARIO_PRIORITIES, type PerfState, type Scenario, type ScenarioInput, type ScenarioPriority, type ScenariosState } from '../../shared/types';
 import { api } from '../api';
@@ -44,11 +44,11 @@ const TEXT = {
     results: 'Cómo responden los escenarios',
     tile: {
       fail: ['Con fallos', 'Alguna llamada falla'], slow: ['Lentos', 'Pasan de su límite'], problem: ['Sin resultado', 'No se pudieron comprobar'],
-      ok: ['Responden bien', 'Todo a tiempo'], unchecked: ['Sin comprobar', 'Listos para comprobar'], none: ['No se comprueban', 'Sin script, o escriben'],
+      ok: ['Responden bien', 'Todo a tiempo'], unchecked: ['Sin comprobar', 'Listos para comprobar'], none: ['No se comprueban', 'Sin script terminado'],
     } satisfies Record<PerfStatus, [string, string]>,
     group: { critical: 'Prioridad crítica', high: 'Prioridad alta', medium: 'Prioridad media' } satisfies Record<ScenarioPriority, string>,
     checkAll: (n: number) => `Comprobar ${n === 1 ? '1 escenario' : `los ${n}`}`, about: (min: number) => `~${min} min`,
-    checkAllTitle: 'Uno tras otro, con 1 usuario. Solo lee y se puede detener.',
+    checkAllTitle: 'Uno tras otro, con 1 usuario. Solo lee: deja fuera los que escriben. Se puede detener.',
     more: 'Más',
     newScenario: 'Nuevo escenario',
     editScenario: 'Editar escenario',
@@ -92,11 +92,11 @@ const TEXT = {
     results: 'How the scenarios answer',
     tile: {
       fail: ['Failing', 'Some call fails'], slow: ['Slow', 'Over their limit'], problem: ['No result', 'Could not be checked'],
-      ok: ['Answer well', 'Everything in time'], unchecked: ['Not checked', 'Ready to check'], none: ['Not checkable', 'No script, or they write'],
+      ok: ['Answer well', 'Everything in time'], unchecked: ['Not checked', 'Ready to check'], none: ['Not checkable', 'No finished script'],
     } satisfies Record<PerfStatus, [string, string]>,
     group: { critical: 'Critical priority', high: 'High priority', medium: 'Medium priority' } satisfies Record<ScenarioPriority, string>,
     checkAll: (n: number) => (n === 1 ? 'Check 1 scenario' : `Check all ${n}`), about: (min: number) => `~${min} min`,
-    checkAllTitle: 'One after another, with 1 user. It only reads, and you can stop it.',
+    checkAllTitle: 'One after another, with 1 user. It only reads: the ones that write are left out. You can stop it.',
     more: 'More',
     newScenario: 'New scenario',
     editScenario: 'Edit scenario',
@@ -194,7 +194,7 @@ export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, 
   const criticalOpen = map.reduce((n, m) => n + m.criticalOpen, 0);
   const filtered = Boolean(query.trim() || priority || module || result);
   // What "Check all" covers: what is in the list, except what is already in the round.
-  const checkable = list.filter((s) => status.get(s.id)?.plan && perf && perf.running?.scenarioId !== s.id && !perf.waiting.includes(s.id));
+  const checkable = list.filter((s) => status.get(s.id)?.plan && !status.get(s.id)?.writes && perf && perf.running?.scenarioId !== s.id && !perf.waiting.includes(s.id));
   const checkMinutes = perfMinutes(checkable.map((s) => status.get(s.id)?.plan ?? null));
 
   const fail = (error: unknown): void => onError(error instanceof Error ? error.message : String(error));
@@ -223,9 +223,9 @@ export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, 
       fail(error);
     }
   };
-  const check = async (ids: string[]): Promise<void> => {
+  const check = async (ids: string[], writes = false): Promise<void> => {
     try {
-      onPerf?.(await api.checkScenarios(ids));
+      onPerf?.(await api.checkScenarios(ids, writes));
     } catch (error) {
       fail(error);
     }
@@ -439,7 +439,7 @@ export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, 
                     open={open.has(s.id)}
                     armed={armed === s.id}
                     onToggle={() => toggle(s.id)}
-                    onCheck={() => void check([s.id])}
+                    onCheck={() => void check([s.id], perfWrites(s))}
                     onStop={() => stopCheck(s.id)}
                     onEdit={() => setForm({ id: s.id, input: toInput(s) })}
                     onRemove={() => void remove(s)}

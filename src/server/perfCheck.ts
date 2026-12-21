@@ -21,8 +21,8 @@ export interface PerfHandle {
   stop: () => void;
 }
 
-/** Runs one plan with 1 user. Throws nothing: what goes wrong is in the outcome. */
-export type PerfChecker = (plan: string) => PerfHandle;
+/** Runs one plan with 1 user; `writes` lets a plan that writes do it once. Throws nothing: what goes wrong is in the outcome. */
+export type PerfChecker = (plan: string, writes?: boolean) => PerfHandle;
 
 /**
  * The folder with the performance scripts: `QA_DASH_PERF`, the `performance/` folder of the project this
@@ -50,7 +50,7 @@ const resultSchema = z.union([
 ]);
 
 /** Problems the script names itself; anything else counts as `failed`. */
-const SCRIPT_PROBLEMS: readonly PerfProblem[] = ['no-jmeter', 'no-users', 'bad-users', 'no-data', 'unknown-plan'];
+const SCRIPT_PROBLEMS: readonly PerfProblem[] = ['no-jmeter', 'no-users', 'bad-users', 'no-data', 'unknown-plan', 'blocked', 'writes'];
 
 /** Reads the JSON `check.py --json` prints. Sign-in always runs first: if it fails, the plan was not checked. */
 export function readPerfResult(plan: string, stdout: string): PerfOutcome {
@@ -76,12 +76,15 @@ export function readPerfResult(plan: string, stdout: string): PerfOutcome {
   return { ok: result.ok, calls };
 }
 
-/** Runs `tools/check.py <plan> --json`: 1 user for a minute, only plans that read (the script refuses any other). */
-export const runPerfCheck: PerfChecker = (plan) => {
+/**
+ * Runs `tools/check.py <plan> --json`: 1 user for a minute. With `writes`, `--writes` too: the plan writes on test,
+ * once. The script refuses a plan that writes without it, and one the team has not agreed to.
+ */
+export const runPerfCheck: PerfChecker = (plan, writes = false) => {
   const folder = findPerfFolder();
   if (!folder) return { done: Promise.resolve({ problem: 'no-folder' }), stop: () => undefined };
   // If the app closes, the script notices and ends by itself.
-  const child = spawn('python3', [SCRIPT, plan, '--json'], {
+  const child = spawn('python3', [SCRIPT, plan, '--json', ...(writes ? ['--writes'] : [])], {
     cwd: folder,
     stdio: ['ignore', 'pipe', 'ignore'],
     env: { ...process.env, PATH: [...BIN_DIRS, process.env.PATH ?? ''].join(path.delimiter), PYTHONIOENCODING: 'utf-8' },

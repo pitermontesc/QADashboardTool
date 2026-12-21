@@ -3,7 +3,7 @@ import { formatMs, perfChange, perfLimitMs, perfMinutes, perfOverview, perfProgr
 import type { PerfCall, PerfState, Scenario } from '../src/shared/types';
 
 /**
- * Contract (v1.36.0): each scenario is summed up in one state. A failing call weighs more than a slow one; a
+ * Contract (v1.36.0; v1.39.0: a scenario that writes is summed up like the others): each scenario is summed up in one state. A failing call weighs more than a slow one; a
  * check that could not run weighs more than an old result; only a result of its current script counts.
  */
 const scenario = (extra: Partial<Scenario> = {}): Scenario => ({
@@ -24,11 +24,17 @@ describe('the state of a scenario', () => {
     ['problem', scenario(), state([call()], { problems: { s1: 'sign-in' } })],
     ['unchecked', scenario(), state(null)],
     ['unchecked', scenario({ script: 'performance/parts/part-detail.jmx' }), state([call()])],
-    ['none', scenario({ kind: 'write' }), state([call()])],
+    ['ok', scenario({ kind: 'write' }), state([call()])],
+    ['none', scenario({ kind: 'write', coverage: 'in-progress' }), state([call()])],
     ['none', scenario({ coverage: 'none', script: '' }), state(null)],
   ] as const)('%s', (status, s, perf) => {
     expect(perfSummary(s, perf).status).toBe(status);
   });
+});
+
+it('says when a scenario writes', () => {
+  expect(perfSummary(scenario({ kind: 'write' }), state(null)).writes).toBe(true);
+  expect(perfSummary(scenario(), state(null)).writes).toBe(false);
 });
 
 it('reads the limit from the SLA, in seconds or ms, and uses 2 s without one', () => {
@@ -69,7 +75,8 @@ it('sums up every scenario: what needs a look first, and what can still be check
     checks: { ok: check('ok', 5, {}), slow: check('slow', 9, { maxMs: 2500 }), slower: check('slower', 7, { maxMs: 4000 }), broken: check('broken', 8, { failed: 1 }) },
   });
   const all = perfOverview([...items, scenario({ id: 'writes', kind: 'write' })], perf);
-  expect(all.counts).toEqual({ ok: 1, slow: 2, fail: 1, problem: 1, unchecked: 1, none: 1 });
+  // The one that writes can be checked, but only by itself, after confirming it: never by "Check all".
+  expect(all.counts).toEqual({ ok: 1, slow: 2, fail: 1, problem: 1, unchecked: 2, none: 0 });
   expect(all.attention.map((a) => a.scenario.id)).toEqual(['broken', 'blocked', 'slower', 'slow']);
   expect(all.ready.map((r) => r.id)).toEqual(['slow', 'slower', 'broken', 'blocked']);
   expect(all.lastAt).toBe(9);

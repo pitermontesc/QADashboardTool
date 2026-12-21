@@ -6,7 +6,8 @@ import { LangProvider } from '../src/client/i18n';
 import type { Lang, PerfCall, PerfState, Scenario } from '../src/shared/types';
 
 /**
- * Contract (v1.36.0, UI): only a read scenario with its script in `performance/` offers the 1-user check.
+ * Contract (v1.36.0, UI; v1.39.0: one that writes too, confirmed each time): only a scenario with its finished
+ * script in `performance/` offers the 1-user check.
  * The result says first whether the calls answer, then shows the failing ones, then the slowest, and marks
  * those over the limit of the scenario's SLA (2 s if it names none) and the ones much slower than the baseline; a result of another
  * script is not shown; a check that could not run says how to fix it, in the app's language.
@@ -32,15 +33,34 @@ const names = () => within(screen.getAllByRole('rowgroup')[1]!).getAllByRole('ro
 describe('1-user check (UI)', () => {
   afterEach(cleanup);
 
-  it('is offered only for a read scenario with its script', () => {
+  it('is offered only for a scenario with its finished script', () => {
     const { onCheck } = show(idle);
     fireEvent.click(screen.getByRole('button', { name: 'Check with 1 user' }));
     expect(onCheck).toHaveBeenCalledOnce();
     cleanup();
-    for (const extra of [{ kind: 'write' as const }, { coverage: 'in-progress' as const }, { script: '' }]) {
+    for (const extra of [{ coverage: 'in-progress' as const }, { script: '' }]) {
       expect(show(idle, scenario(extra)).container.innerHTML).toBe('');
       cleanup();
     }
+  });
+
+  it('a scenario that writes runs only after confirming it, each time', () => {
+    const { onCheck } = show(idle, scenario({ kind: 'write', testData: 'Test asset 000TEST' }));
+    expect(screen.getByText(/It writes on the test environment: you confirm each time/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Check once with 1 user' }));
+    expect(onCheck).not.toHaveBeenCalled();
+    const ask = screen.getByRole('alertdialog', { name: 'This check writes on the test environment' });
+    expect(ask.textContent).toContain('Test asset 000TEST');
+    fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Check once with 1 user' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run it once' }));
+    expect(onCheck).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    cleanup();
+    show(idle, scenario({ kind: 'write' }), 'es');
+    fireEvent.click(screen.getByRole('button', { name: 'Comprobar una vez con 1 usuario' }));
+    expect(screen.getByRole('alertdialog', { name: 'Esta comprobación escribe en el ambiente de prueba' })).toBeTruthy();
   });
 
   it('shows failing calls first, then the slowest, and marks the slow ones', () => {

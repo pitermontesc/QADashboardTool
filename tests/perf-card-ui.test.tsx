@@ -8,7 +8,7 @@ import type { PerfStatus } from '../src/shared/perf';
 import type { Lang, PerfCall, PerfState, Scenario, TestRun } from '../src/shared/types';
 
 /**
- * Contract (v1.36.0, dashboard): the Performance card counts the scenarios by how they answer, lists the ones
+ * Contract (v1.36.0, dashboard; v1.39.0: a scenario that writes counts, but Check all leaves it out): the Performance card counts the scenarios by how they answer, lists the ones
  * that need a look, checks them all and leads to Scenarios. It is not there until some scenario can be checked.
  * When the Performance suite is highlighted, its card says how the checks went and has the button instead.
  */
@@ -20,7 +20,8 @@ const check = (plan: string, extra: Partial<PerfCall> = {}) => {
   const call: PerfCall = { name: 'GET /api/x', times: 8, failed: 0, medianMs: 150, maxMs: 200, referenceMs: 160, kb: 2, why: '', ...extra };
   return { plan, startedAt: 1, finishedAt: 2, ok: !call.failed, calls: [call] };
 };
-const items = [item('good'), item('slow'), item('broken'), item('new'), item('writes', { kind: 'write' })];
+/** `draft` writes and its script is not finished: it cannot be checked. */
+const items = [item('good'), item('slow'), item('broken'), item('new'), item('draft', { kind: 'write', coverage: 'in-progress' })];
 const perf: PerfState = { running: null, waiting: [], round: null, problems: {}, checks: { good: check('good'), slow: check('slow', { maxMs: 4100 }), broken: check('broken', { failed: 8 }) } };
 
 function show(state: PerfState | undefined, list = items, lang: Lang = 'en') {
@@ -111,6 +112,13 @@ describe('Performance on the dashboard', () => {
     cleanup();
     show({ ...perf, checks: {} }, items, 'es');
     expect(screen.getByText('Todavía no se ha comprobado ningún escenario.')).toBeTruthy();
+  });
+
+  it('counts a scenario that writes as one to check, but Check all leaves it out: it is confirmed one by one', () => {
+    const { onCheck } = show(perf, [...items, item('writes', { kind: 'write' })]);
+    expect(screen.getByText(/5 of 6 scenarios can be checked with 1 user/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Check all 4/ }));
+    expect(onCheck).toHaveBeenCalledWith(['good', 'slow', 'broken', 'new']);
   });
 
   it('is not there when no scenario can be checked', () => {

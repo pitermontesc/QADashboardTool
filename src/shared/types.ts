@@ -577,7 +577,11 @@ export interface ScenariosState {
 export type PerfProblem =
   | 'no-folder' | 'no-python' | 'no-jmeter' | 'no-users' | 'bad-users' | 'no-data' | 'unknown-plan'
   /** Sign-in failed, so the plan was not run: retrying a wrong password could lock the test user. */
-  | 'sign-in' | 'timeout' | 'failed';
+  | 'sign-in' | 'timeout' | 'failed'
+  /** The script writes and the scripts do not run it from the app yet: what it does cannot be undone, and the team has not agreed to it. */
+  | 'blocked'
+  /** The script writes, but its scenario is a read one: it was not run, because nobody confirmed that it writes. */
+  | 'writes';
 
 /** One API call of a 1-user check. */
 export interface PerfCall {

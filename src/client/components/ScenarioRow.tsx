@@ -14,8 +14,8 @@ const TEXT = {
     status: { fail: (n: number) => `${n} ${n === 1 ? 'falla' : 'fallan'}`, slow: () => 'Lento', ok: () => 'Responde bien', problem: () => 'No se pudo', unchecked: () => 'Sin comprobar', none: () => '' } satisfies Record<PerfStatus, (n: number) => string>,
     checking: 'Comprobando…', waiting: 'En espera',
     slowest: 'Lo más lento', of: (limit: string) => `de ${limit}`,
-    check: 'Comprobar', checkOne: (title: string) => `Comprobar: ${title}`, stop: 'Detener', stopOne: (title: string) => `Detener: ${title}`, cancel: 'Quitar', cancelOne: (title: string) => `Quitar de la espera: ${title}`,
-    whyWrites: 'Este flujo crea o cambia datos, así que no se comprueba desde la app.',
+    check: 'Comprobar', checkWrites: 'Comprobar…', checkOne: (title: string) => `Comprobar: ${title}`, stop: 'Detener', stopOne: (title: string) => `Detener: ${title}`, cancel: 'Quitar', cancelOne: (title: string) => `Quitar de la espera: ${title}`,
+    whyWrites: 'Este flujo crea o cambia datos. Cuando su script esté terminado y el equipo apruebe correrlo, márcalo «Con script»: podrás comprobarlo desde aquí, confirmando cada vez.',
     whyNoScript: 'Todavía no tiene script. Cuando su script de JMeter esté en performance/ y lo marques «Con script», podrás comprobarlo desde aquí.',
     whyElsewhere: 'Su script no está en performance/, así que la app no puede correrlo.',
     flow: 'Qué hace el usuario', plan: 'Para la prueba de performance',
@@ -29,8 +29,8 @@ const TEXT = {
     status: { fail: (n: number) => `${n} failing`, slow: () => 'Slow', ok: () => 'Answers well', problem: () => 'Could not run', unchecked: () => 'Not checked', none: () => '' } satisfies Record<PerfStatus, (n: number) => string>,
     checking: 'Checking…', waiting: 'Waiting',
     slowest: 'Slowest', of: (limit: string) => `of ${limit}`,
-    check: 'Check', checkOne: (title: string) => `Check: ${title}`, stop: 'Stop', stopOne: (title: string) => `Stop: ${title}`, cancel: 'Remove', cancelOne: (title: string) => `Take out of the line: ${title}`,
-    whyWrites: 'This flow creates or changes data, so it is not checked from the app.',
+    check: 'Check', checkWrites: 'Check…', checkOne: (title: string) => `Check: ${title}`, stop: 'Stop', stopOne: (title: string) => `Stop: ${title}`, cancel: 'Remove', cancelOne: (title: string) => `Take out of the line: ${title}`,
+    whyWrites: 'This flow creates or changes data. When its script is finished and the team agrees to run it, mark it “Scripted”: then you can check it from here, confirming each time.',
     whyNoScript: 'It has no script yet. When its JMeter script is in performance/ and you mark it “Scripted”, you can check it from here.',
     whyElsewhere: 'Its script is not in performance/, so the app cannot run it.',
     flow: 'What the user does', plan: 'For the performance test',
@@ -98,13 +98,13 @@ export function ScenarioRow({ scenario: s, perf, open, armed, onToggle, onCheck,
           </span>
         </button>
         <span className="scn-act">
-          {/* Open, the panel below has its own button. */}
+          {/* Open, the panel below has its own button. One that writes is checked from there, where it is confirmed. */}
           {plan && perf && !open && (running ? (
             <StopButton label={t.stop} name={t.stopOne(s.title)} onStop={onStop} />
           ) : waiting ? (
             <button className="btn small" aria-label={t.cancelOne(s.title)} onClick={() => void onStop().catch(() => undefined)}><Icon name="close" size={13} /> {t.cancel}</button>
           ) : (
-            <button className="btn small" aria-label={t.checkOne(s.title)} onClick={onCheck}><Icon name="gauge" size={13} /> {t.check}</button>
+            <button className="btn small" aria-label={t.checkOne(s.title)} onClick={s.kind === 'write' ? onToggle : onCheck}><Icon name="gauge" size={13} /> {s.kind === 'write' ? t.checkWrites : t.check}</button>
           ))}
         </span>
       </div>
@@ -113,7 +113,7 @@ export function ScenarioRow({ scenario: s, perf, open, armed, onToggle, onCheck,
           {perf && (plan ? (
             <PerfCheckPanel scenario={s} perf={perf} onCheck={onCheck} onStop={onStop} />
           ) : (
-            <p className="scn-why hint"><Icon name="gauge" size={14} /> {s.kind === 'write' ? t.whyWrites : s.coverage === 'scripted' ? t.whyElsewhere : t.whyNoScript}</p>
+            <p className="scn-why hint"><Icon name="gauge" size={14} /> {s.kind === 'write' && s.coverage !== 'scripted' ? t.whyWrites : s.coverage === 'scripted' ? t.whyElsewhere : t.whyNoScript}</p>
           ))}
           <Details scenario={s} callsOpen={check === null} />
           <div className="btn-row">
