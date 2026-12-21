@@ -4,6 +4,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.39.0] - 2026-12-21
+
 ### Added
 - **A scenario that writes can be checked too, one at a time and confirmed each time.** Its row has **Check…**, which opens it; **Check once with 1 user** shows a notice that the check writes on the test environment, with the scenario's test data, and runs only after **Run it once**. **Check all** never includes it, and the app refuses a write check that was not confirmed or comes with others. The scripts decide which write plans can run: one whose effect cannot be undone stays out until the team agrees to it, and the app says so. Needs an up-to-date `performance/` folder.
 
