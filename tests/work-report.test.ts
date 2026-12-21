@@ -359,16 +359,30 @@ describe('Work report by sprint, from Jira', () => {
   });
 
   it('keeps the finished sprint; while Jira fails it waits, up to 3 days', async () => {
-    const started = async (ago: number, fetchImpl: typeof fetch) => {
-      const srv = await startServer({ fetchImpl, firstReportSaveMs: 150 });
+    /** The reports saved by the first save, which starts 150 ms after the server: it waits until that save has asked Jira for the test cases, then up to 2 s for `expected`. */
+    const started = async (ago: number, fetchImpl: typeof fetch, expected: string) => {
+      let searched = false;
+      const watched: typeof fetch = async (input, init) => {
+        const res = await fetchImpl(input, init);
+        if (String(input).includes('/search/jql')) searched = true;
+        return res;
+      };
+      const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
+      const srv = await startServer({ fetchImpl: watched, firstReportSaveMs: 150 });
       await connect(srv, BOARD);
       const { body: state } = await srv.call('GET', '/api/state');
       const tested = await srv.call('POST', '/api/runs', { ...run(toYmd(day(-ago - 3))), typeId: state.settings.types[0].id });
       expect(tested.status).toBeLessThan(300);
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      const { body } = await srv.call('GET', '/api/work-reports');
+      const saved = async () => ((await srv.call('GET', '/api/work-reports')).body.items as { name: string }[]).map((i) => i.name);
+      for (let i = 0; i < 200 && !searched; i++) await pause();
+      expect(searched).toBe(true);
+      let names = await saved();
+      for (let i = 0; i < 40 && !names.includes(expected); i++) {
+        await pause();
+        names = await saved();
+      }
       await srv.close();
-      return body.items.map((i: { name: string }) => i.name) as string[];
+      return names;
     };
     /** The [TC] search answers `status` when it is not 200; the sprint before this one ended `ago` days ago. */
     const board = (ago: number, status = 200): typeof fetch => async (input) =>
@@ -376,9 +390,9 @@ describe('Work report by sprint, from Jira', () => {
         ? Response.json({ isLast: true, values: [sprintOf(1, 'Sprint 23', day(-14 - ago + 1)), sprintOf(2, 'Sprint 24', day(-ago + 1))] })
         : status === 200 ? Response.json({ issues: [{ key: 'AVM-1', fields: { summary: '[TC] one', created: day(-ago - 3).toISOString() } }] }) : new Response('{}', { status });
     const name = (ago: number) => `qa-report-sprint-${toYmd(day(-13 - ago))}.html`;
-    expect(await started(1, board(1))).toContain(name(1));
-    expect(await started(1, board(1, 500))).not.toContain(name(1));
-    expect(await started(6, board(6, 500))).toContain(name(6));
+    expect(await started(1, board(1), name(1))).toContain(name(1));
+    expect(await started(1, board(1, 500), name(1))).not.toContain(name(1));
+    expect(await started(6, board(6, 500), name(6))).toContain(name(6));
   });
 
   it('a copy that must wait is not written, and is written later', () => {
