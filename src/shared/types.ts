@@ -348,6 +348,12 @@ export interface QaPerson {
   accountId: string;
 }
 
+/** The tester in the QA profile: a Jira person, with their Slack member ID if they gave it. */
+export interface QaTester extends QaPerson {
+  /** Slack member ID (`U0123ABCD45`): the orchestrator sends the tester a one-line Slack notice per bug it creates. */
+  slackUserId?: string;
+}
+
 /**
  * The QA profile the AVM skills read (`~/.config/avm-qa/profile.json`): who runs them, to assign
  * tickets and sign reports, and who runs the TCs once a ticket passes QA.
@@ -358,7 +364,7 @@ export interface QaProfile {
   exists: boolean;
   /** The file exists but is not JSON the app can read. */
   unreadable: boolean;
-  tester: QaPerson | null;
+  tester: QaTester | null;
   tcExecutor: QaPerson | null;
 }
 

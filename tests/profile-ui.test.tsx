@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/client/App';
@@ -9,6 +9,10 @@ import { startServer } from './helpers';
  * Contract (v1.20.0, UI): "My QA profile" in the settings fills the tester from the Jira account,
  * finds the TC executor in Jira by name, checks what is typed, and saves the file the skills read;
  * the "Set up this Mac" card then shows the profile as ready.
+ *
+ * Contract (v1.42.0, UI): the tester has an optional "Slack member ID" field, with how to copy it from
+ * Slack. A value that is not a member ID is pointed out and cannot be saved; emptying it removes it from
+ * the file; the rest of the file is kept, and taking the tester from Jira keeps what was typed there.
  */
 const PEOPLE = [
   { displayName: 'Ana Ríos', accountId: '712020:aaaa-1111', accountType: 'atlassian', active: true },
@@ -102,5 +106,44 @@ describe('My QA profile', () => {
     fireEvent.click(saveBtn());
     expect(await screen.findByText('Perfil QA guardado')).toBeTruthy();
     expect(JSON.parse(readFileSync(srv.profileFile, 'utf8'))).toEqual({ tester: { name: 'Ana', accountId: '712020:aaaa-1111' } });
+  });
+
+  it("saves the tester's Slack member ID, points out one that is not, and clears it", async () => {
+    writeFileSync(srv.profileFile, JSON.stringify({ team: 'AVM', tester: { name: 'Ana', accountId: '712020:aaaa-1111', slackUserId: 'U0AAAABBBB1' } }));
+    const card = await openCard();
+    const saveBtn = () => within(card).getByRole('button', { name: 'Guardar perfil' }) as HTMLButtonElement;
+    const slack = () => within(card).getByLabelText<HTMLInputElement>('Tester (tú): ID de miembro de Slack (opcional)');
+    expect(slack().value).toBe('U0AAAABBBB1');
+    expect(within(card).getByText(/Slack → tu perfil → ⋮ → Copiar ID de miembro/)).toBeTruthy();
+    expect(saveBtn().disabled).toBe(true); // What the file has.
+
+    fireEvent.change(slack(), { target: { value: '@ana' } });
+    expect(within(card).getByText(/Eso no parece un ID de miembro de Slack/)).toBeTruthy();
+    expect(saveBtn().disabled).toBe(true);
+
+    fireEvent.change(slack(), { target: { value: ' U0123ABCD45 ' } });
+    expect(within(card).queryByText(/Eso no parece un ID de miembro de Slack/)).toBeNull();
+    fireEvent.click(saveBtn());
+    expect(await screen.findByText('Perfil QA guardado')).toBeTruthy();
+    expect(JSON.parse(readFileSync(srv.profileFile, 'utf8'))).toEqual({
+      team: 'AVM',
+      tester: { name: 'Ana', accountId: '712020:aaaa-1111', slackUserId: 'U0123ABCD45' },
+    });
+    await waitFor(() => expect(saveBtn().disabled).toBe(true));
+
+    fireEvent.change(slack(), { target: { value: '' } });
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(JSON.parse(readFileSync(srv.profileFile, 'utf8'))).toEqual({ team: 'AVM', tester: { name: 'Ana', accountId: '712020:aaaa-1111' } }));
+  });
+
+  it('taking the tester from Jira keeps the Slack member ID already typed', async () => {
+    await srv.call('PUT', '/api/jira/config', { site: 'https://example.atlassian.net', email: 'qa@example.com', jql: '', token: 'x' });
+    await srv.call('POST', '/api/jira/refresh', {});
+    const card = await openCard();
+    fireEvent.change(within(card).getByLabelText('Tester (tú): ID de miembro de Slack (opcional)'), { target: { value: 'U0123ABCD45' } });
+    await waitFor(() => expect((within(card).getByRole('button', { name: 'Usar mi cuenta de Jira' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(within(card).getByRole('button', { name: 'Usar mi cuenta de Jira' }));
+    await waitFor(() => expect(within(card).getByLabelText<HTMLInputElement>('Tester (tú): Nombre').value).toBe('Ana Ríos'));
+    expect(within(card).getByLabelText<HTMLInputElement>('Tester (tú): ID de miembro de Slack (opcional)').value).toBe('U0123ABCD45');
   });
 });

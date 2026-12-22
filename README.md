@@ -81,7 +81,7 @@ The checklist for another team member to use the app and the QA skills with thei
 | Signed in to Claude Code | `claude auth status` | **runs are refused** |
 | QA skills | the configured skills against `claude plugin list --json` (with each plugin's prefix) and the personal, synced and runs-folder skills | **runs that use it are refused** |
 | Claude in Chrome connected | Claude Code's connection file for Chrome (or Edge, Brave, Chromium) | advice: runs without the browser end BLOCKED |
-| QA profile | `~/.config/avm-qa/profile.json` with `tester.name` and `tester.accountId` (filled in from **My QA profile**: the tester from the Jira account, the TC executor searched in Jira by name) | advice: the skills use the Jira account |
+| QA profile | `~/.config/avm-qa/profile.json` with `tester.name` and `tester.accountId` (filled in from **My QA profile**: the tester from the Jira account, the TC executor searched in Jira by name; optionally the tester's Slack member ID, `tester.slackUserId`, so the orchestrator sends them a Slack notice per bug it creates) | advice: the skills use the Jira account |
 | Jira | the Jira connection | advice: no tickets for the orchestrator |
 
 What is missing shows how to fix it, with the command to copy. A check that could not be done (for example, skills on an older Claude Code) does not stop runs. The app checks when it starts, every 5 minutes, with **Check again**, when you come back to the window while something is missing, and before a launch if the last check is more than a minute old or failed, so a fix counts right away. A configured skill that Claude Code has only under another plugin prefix is switched to that name (it says so on the card). While something required is missing, the dashboard says what and links to the card.
@@ -192,7 +192,7 @@ Without access the folder stays empty and the app works the same: it neither bui
 | GET | `/api/log` | The last 300 lines of the app log (`{file, lines}`) |
 | POST | `/api/setup/check` | Checks the Mac again (Claude Code, its sign-in, the configured skills, Claude in Chrome, the QA profile, Jira) and returns the state |
 | POST | `/api/updates/check` | Asks GitHub for the latest release now and returns the state (`update`: `{current, arch, latest, available, checkedAt, error}`) |
-| GET / PUT | `/api/profile` | Reads or saves the QA profile the skills read (`~/.config/avm-qa/profile.json`): `{tester, tcExecutor}`, each `{name, accountId}` (`tcExecutor` may be null). Other keys in the file are kept; PUT returns `{profile, setup}` |
+| GET / PUT | `/api/profile` | Reads or saves the QA profile the skills read (`~/.config/avm-qa/profile.json`): `{tester, tcExecutor}`, each `{name, accountId}` (`tcExecutor` may be null); `tester` may also have `slackUserId` (a Slack member ID such as `U0123ABCD45`; empty removes it). Other keys in the file are kept; PUT returns `{profile, setup}` |
 | GET / PUT / DELETE | `/api/team` | The team view (`{folder, name, ownFile, writtenAt, readAt, error, members, problems}`, this Mac first); PUT `{folder, name}` joins or changes the shared folder (created if its parent exists); DELETE leaves it, taking this app's file out |
 | GET | `/api/team/folders` | Synced folders found on this Mac (Google Drive, OneDrive, Dropbox, Box, iCloud), to suggest where the team folder goes |
 | GET | `/api/jira/myself` | The Jira user of the saved token: `{name, accountId}` |

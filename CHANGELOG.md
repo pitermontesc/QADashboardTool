@@ -4,6 +4,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.42.0] - 2026-12-22
+
+### Added
+- **Your Slack member ID in My QA profile.** **Types & settings → My QA profile** has an optional **Slack member ID** field for the tester (in Slack: your profile → ⋮ → **Copy member ID**). It is saved as `tester.slackUserId` in `~/.config/avm-qa/profile.json`, and the orchestrator in `avm-qa-skills` 2.3.0 uses it to send you a one-line Slack notice for each bug it creates. A value that is not a member ID (`U` and 8 to 11 capital letters or digits) cannot be saved, emptying the field removes it, and the rest of the file is kept as it was. **Use my Jira account** keeps the member ID you typed.
+
 ## [1.41.0] - 2026-12-22
 
 ### Added

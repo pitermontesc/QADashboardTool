@@ -33,14 +33,15 @@ For another team member to use QA Dashboard and the AVM QA skills with their own
 - [ ] **Jira.** In **Types & settings → Jira connection**: your email, **your own API token** and the board link. If the board has a people filter, check that it includes you.
 - [ ] **Your QA profile.** The skills assign tickets and sign reports with the name of the person running them, and hand the `[TC]` items to the TC executor. In **Types & settings → My QA profile**:
   1. **Use my Jira account** fills in your name and accountId (Jira must be connected first).
-  2. **Search Jira by name** for the TC executor (currently Paulo Sanchez) and choose them.
-  3. **Save profile**. It is saved to `~/.config/avm-qa/profile.json`, the file the skills read.
+  2. Optional: your **Slack member ID**, so the orchestrator (`avm-qa-skills` 2.3.0 or later) sends you a one-line Slack notice for each bug it creates. In Slack: your profile → **⋮** → **Copy member ID** (it looks like `U0123ABCD45`). Leave it empty and you get no notices.
+  3. **Search Jira by name** for the TC executor (currently Paulo Sanchez) and choose them.
+  4. **Save profile**. It is saved to `~/.config/avm-qa/profile.json`, the file the skills read.
 
   Without a profile, the skills use the account you are signed in to Jira with, and the `[TC]` items stay with you (the report says so). The file can also be written by hand:
 
   ```json
   {
-    "tester": { "name": "Your Name", "accountId": "<your Jira accountId>" },
+    "tester": { "name": "Your Name", "accountId": "<your Jira accountId>", "slackUserId": "<your Slack member ID, optional>" },
     "tcExecutor": { "name": "Paulo Sanchez", "accountId": "712020:7439f202-d2d1-4c3e-ad76-338d4b912816" }
   }
   ```

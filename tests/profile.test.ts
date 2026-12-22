@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { demoAppOptions, demoDataDir } from '../src/server/demo';
-import { readQaProfile, writeQaProfile } from '../src/server/profile';
+import { profileInputSchema, readQaProfile, writeQaProfile } from '../src/server/profile';
 import { profileFacts, readyFacts } from '../src/server/setup';
 import { startServer } from './helpers';
 
@@ -12,6 +12,11 @@ import { startServer } from './helpers';
  * (`~/.config/avm-qa/profile.json`): the tester and the TC executor, each with their Jira name and
  * accountId. The tester comes from the Jira connection (`/myself`); the TC executor is searched in
  * Jira by name. Other keys in the file are kept. The demo and the tests use their own file.
+ *
+ * Contract (v1.42.0): the tester may also have a Slack member ID (`tester.slackUserId`, "U" and 8 to 11
+ * capital letters or digits), which the avm-qa-skills 2.3.0 orchestrator uses to send them a Slack
+ * notice per bug it creates. It is optional and trimmed; empty removes it; anything else is refused.
+ * The TC executor never has one.
  */
 
 const ANA = { name: 'Ana Ríos', accountId: '712020:aaaa-1111' };
@@ -46,6 +51,34 @@ describe('QA profile file', () => {
     expect(readQaProfile(file)).toMatchObject({ unreadable: false, tester: null });
     writeQaProfile({ tester: ANA, tcExecutor: null }, file);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ tester: ANA });
+  });
+
+  it("saves, reads and clears the tester's Slack member ID, keeping the rest of the file", () => {
+    writeFileSync(file, JSON.stringify({ team: 'AVM', tester: ANA, tcExecutor: LUIS }));
+    const saved = writeQaProfile(profileInputSchema.parse({ tester: { ...ANA, slackUserId: '  U0123ABCD45 ' }, tcExecutor: LUIS }), file);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ team: 'AVM', tester: { ...ANA, slackUserId: 'U0123ABCD45' }, tcExecutor: LUIS });
+    expect(saved.tester).toEqual({ ...ANA, slackUserId: 'U0123ABCD45' });
+    expect(readQaProfile(file).tcExecutor).toEqual(LUIS);
+
+    // Empty removes it; the other keys and the executor stay as they were.
+    writeQaProfile(profileInputSchema.parse({ tester: { ...ANA, slackUserId: '  ' }, tcExecutor: LUIS }), file);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ team: 'AVM', tester: ANA, tcExecutor: LUIS });
+    expect(readQaProfile(file).tester).toEqual(ANA);
+  });
+
+  it('a Slack member ID must look like one; the executor never gets one', () => {
+    for (const bad of ['u0123abcd45', 'W0123ABCD45', 'U0123', 'U0123ABCD45XY', 'U0123-ABCD4', 'ana@example.com']) {
+      expect(profileInputSchema.safeParse({ tester: { ...ANA, slackUserId: bad }, tcExecutor: null }).success, bad).toBe(false);
+    }
+    expect(profileInputSchema.parse({ tester: { ...ANA, slackUserId: 'U01234567' }, tcExecutor: null }).tester.slackUserId).toBe('U01234567');
+    writeFileSync(file, '{}');
+    const input = profileInputSchema.parse({ tester: ANA, tcExecutor: { ...LUIS, slackUserId: 'U0123ABCD45' } });
+    writeQaProfile(input, file);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ tester: ANA, tcExecutor: LUIS });
+
+    // A value written by hand that is not one: the tester still counts, without it.
+    writeFileSync(file, JSON.stringify({ tester: { ...ANA, slackUserId: 'not-slack' } }));
+    expect(readQaProfile(file).tester).toEqual(ANA);
   });
 
   it('the demo keeps its profile in its own folder', () => {
@@ -130,5 +163,20 @@ describe('QA profile in the app', () => {
     expect((await srv.call('PUT', '/api/profile', { tcExecutor: LUIS })).status).toBe(400);
     expect((await srv.call('PUT', '/api/profile', { tester: ANA, tcExecutor: { name: 'Luis' } })).status).toBe(400);
     expect(readFileSync(srv.profileFile, 'utf8')).toBe(before);
+  });
+
+  it("saves the tester's Slack member ID, refuses one that is not, and clears it when empty", async () => {
+    const ok = await srv.call('PUT', '/api/profile', { tester: { ...ANA, slackUserId: 'U0123ABCD45' }, tcExecutor: LUIS });
+    expect(ok.body.profile).toMatchObject({ tester: { ...ANA, slackUserId: 'U0123ABCD45' }, tcExecutor: LUIS });
+    expect((await srv.call('GET', '/api/profile')).body.tester).toEqual({ ...ANA, slackUserId: 'U0123ABCD45' });
+    const before = readFileSync(srv.profileFile, 'utf8');
+
+    const bad = await srv.call('PUT', '/api/profile', { tester: { ...ANA, slackUserId: '@ana' }, tcExecutor: LUIS });
+    expect([bad.status, bad.body.error]).toEqual([400, 'Datos inválidos (tester.slackUserId): no es un ID de miembro de Slack']);
+    expect(readFileSync(srv.profileFile, 'utf8')).toBe(before);
+
+    const cleared = await srv.call('PUT', '/api/profile', { tester: { ...ANA, slackUserId: '' }, tcExecutor: LUIS });
+    expect(cleared.body.profile.tester).toEqual(ANA);
+    expect(JSON.parse(readFileSync(srv.profileFile, 'utf8'))).toEqual({ tester: ANA, tcExecutor: LUIS });
   });
 });

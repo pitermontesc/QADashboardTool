@@ -1,5 +1,5 @@
 import type {
-  ActivityItem, AppState, AssistantReply, AssistantTurn, Automation, Backup, BackupList, JiraConfigInput, JiraState, Lang, QaPerson, QaProfile, QueueItem, TeamView, ReportBugEdit, SetupState, Settings, TestRun, TestRunInput,
+  ActivityItem, AppState, AssistantReply, AssistantTurn, Automation, Backup, BackupList, JiraConfigInput, JiraState, Lang, QaPerson, QaProfile, QaTester, QueueItem, TeamView, ReportBugEdit, SetupState, Settings, TestRun, TestRunInput,
   PerfState, Scenario, ScenarioInput, ScenariosState,
 } from '../shared/types';
 import type { ReportSpan, SavedReportList, WorkReportFile } from '../shared/workReport';
@@ -89,7 +89,7 @@ export const api = {
   joinTeam: (folder: string, name: string) => request<TeamView>('PUT', '/api/team', { folder, name }),
   leaveTeam: () => request<TeamView>('DELETE', '/api/team'),
   getProfile: () => request<QaProfile>('GET', '/api/profile'),
-  saveProfile: (profile: { tester: QaPerson; tcExecutor: QaPerson | null }) =>
+  saveProfile: (profile: { tester: QaTester; tcExecutor: QaPerson | null }) =>
     request<{ profile: QaProfile; setup: SetupState | null }>('PUT', '/api/profile', profile),
   jiraMyself: () => request<QaPerson>('GET', '/api/jira/myself'),
   searchJiraUsers: (query: string) => request<QaPerson[]>('GET', `/api/jira/users?query=${encodeURIComponent(query)}`),

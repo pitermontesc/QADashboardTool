@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { QaPerson, QaProfile, SetupState } from '../../shared/types';
+import type { QaPerson, QaProfile, QaTester, SetupState } from '../../shared/types';
 import { api } from '../api';
 import { useText } from '../i18n';
 import { Icon } from './icons';
@@ -11,6 +11,9 @@ const TEXT = {
     loading: 'Leyendo el perfil…',
     tester: 'Tester (tú)',
     name: 'Nombre', accountId: 'accountId de Jira',
+    slack: 'ID de miembro de Slack (opcional)',
+    slackHelp: 'Slack → tu perfil → ⋮ → Copiar ID de miembro. El orquestador te avisa por Slack de cada bug que crea.',
+    badSlack: 'Eso no parece un ID de miembro de Slack (U y de 8 a 11 mayúsculas o números, por ejemplo U0123ABCD45)',
     fromJira: 'Usar mi cuenta de Jira',
     fromJiraOff: 'Conecta Jira más abajo para tomar tu nombre y accountId de tu cuenta',
     executor: 'Ejecutor de TCs',
@@ -31,6 +34,9 @@ const TEXT = {
     loading: 'Reading the profile…',
     tester: 'Tester (you)',
     name: 'Name', accountId: 'Jira accountId',
+    slack: 'Slack member ID (optional)',
+    slackHelp: 'Slack → your profile → ⋮ → Copy member ID. The orchestrator sends you a Slack notice for each bug it creates.',
+    badSlack: 'That does not look like a Slack member ID (U and 8 to 11 capital letters or digits, for example U0123ABCD45)',
     fromJira: 'Use my Jira account',
     fromJiraOff: 'Connect Jira below to take your name and accountId from your account',
     executor: 'TC executor',
@@ -47,10 +53,16 @@ const TEXT = {
   },
 };
 
-/** Same rule as the server: Jira Cloud accountIds. */
+/** Same rules as the server: Jira Cloud accountIds and Slack member IDs. */
 const ACCOUNT_ID = /^[A-Za-z0-9:_-]{6,128}$/;
+const SLACK_MEMBER_ID = /^U[A-Z0-9]{8,11}$/;
 const EMPTY: QaPerson = { name: '', accountId: '' };
 const trimmed = (p: QaPerson): QaPerson => ({ name: p.name.trim(), accountId: p.accountId.trim() });
+
+/** The tester as the form edits them: no Slack member ID is an empty field. */
+type TesterForm = QaPerson & { slackUserId: string };
+const EMPTY_TESTER: TesterForm = { ...EMPTY, slackUserId: '' };
+const testerForm = (p: QaTester | null): TesterForm => (p ? { name: p.name, accountId: p.accountId, slackUserId: p.slackUserId ?? '' } : EMPTY_TESTER);
 
 interface ProfileCardProps {
   jiraConnected: boolean;
@@ -66,7 +78,7 @@ const errorText = (error: unknown): string => (error instanceof Error ? error.me
 export function ProfileCard({ jiraConnected, onSaved, onNotice, onError }: ProfileCardProps) {
   const t = useText(TEXT);
   const [profile, setProfile] = useState<QaProfile | null>(null);
-  const [tester, setTester] = useState<QaPerson>(EMPTY);
+  const [tester, setTester] = useState<TesterForm>(EMPTY_TESTER);
   const [executor, setExecutor] = useState<QaPerson>(EMPTY);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<QaPerson[] | null>(null);
@@ -76,7 +88,7 @@ export function ProfileCard({ jiraConnected, onSaved, onNotice, onError }: Profi
     api.getProfile().then(
       (p) => {
         setProfile(p);
-        setTester(p.tester ?? EMPTY);
+        setTester(testerForm(p.tester));
         setExecutor(p.tcExecutor ?? EMPTY);
       },
       (error: unknown) => onError(errorText(error)),
@@ -94,27 +106,34 @@ export function ProfileCard({ jiraConnected, onSaved, onNotice, onError }: Profi
     }
   };
 
-  const fromJira = () => run('jira', async () => setTester(await api.jiraMyself()));
+  // Takes the name and accountId from Jira; a Slack member ID already typed stays.
+  const fromJira = () =>
+    run('jira', async () => {
+      const me = await api.jiraMyself();
+      setTester((current) => ({ ...current, name: me.name, accountId: me.accountId }));
+    });
   const search = (event: FormEvent) => {
     event.preventDefault();
     if (query.trim().length < 2) return;
     void run('search', async () => setResults(await api.searchJiraUsers(query.trim())));
   };
 
-  const t1 = trimmed(tester);
+  const t1: TesterForm = { ...trimmed(tester), slackUserId: tester.slackUserId.trim() };
   const t2 = trimmed(executor);
   const hasExecutor = t2.name !== '' || t2.accountId !== '';
   const problem =
     !t1.name || !t1.accountId ? t.needTester
     : !ACCOUNT_ID.test(t1.accountId) ? t.badId
+    : t1.slackUserId && !SLACK_MEMBER_ID.test(t1.slackUserId) ? t.badSlack
     : hasExecutor && (!t2.name || !t2.accountId) ? t.halfExecutor
     : hasExecutor && !ACCOUNT_ID.test(t2.accountId) ? t.badId
     : null;
   // What the file already has: nothing to save. A file that does not exist yet is never "saved".
-  const saved = profile !== null && profile.exists && JSON.stringify([profile.tester ?? EMPTY, profile.tcExecutor ?? EMPTY]) === JSON.stringify([t1, t2]);
+  const saved = profile !== null && profile.exists && JSON.stringify([testerForm(profile.tester), profile.tcExecutor ?? EMPTY]) === JSON.stringify([t1, t2]);
 
   const save = () =>
     run('save', async () => {
+      // An empty Slack member ID is none: the server leaves it out of the file.
       const result = await api.saveProfile({ tester: t1, tcExecutor: hasExecutor ? t2 : null });
       setProfile(result.profile);
       onSaved(result.setup);
@@ -140,7 +159,20 @@ export function ProfileCard({ jiraConnected, onSaved, onNotice, onError }: Profi
                 {t.accountId}
                 <input value={tester.accountId} onChange={(e) => setTester({ ...tester, accountId: e.target.value })} aria-label={`${t.tester}: ${t.accountId}`} spellCheck={false} />
               </label>
+              <label className="f">
+                {t.slack}
+                <input
+                  value={tester.slackUserId}
+                  onChange={(e) => setTester({ ...tester, slackUserId: e.target.value })}
+                  aria-label={`${t.tester}: ${t.slack}`}
+                  aria-describedby="profile-slack-help"
+                  placeholder="U0123ABCD45"
+                  spellCheck={false}
+                  autoCapitalize="characters"
+                />
+              </label>
             </div>
+            <p className="hint" id="profile-slack-help">{t.slackHelp}</p>
             <button className="btn small" disabled={!jiraConnected || busy !== ''} title={jiraConnected ? undefined : t.fromJiraOff} onClick={() => void fromJira()}>
               {t.fromJira}
             </button>
