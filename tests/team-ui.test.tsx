@@ -93,6 +93,50 @@ describe('Team view', () => {
     expect(within(dialog).getAllByRole('button').map((b) => b.textContent?.trim() || b.getAttribute('aria-label'))).toEqual(['Cerrar', 'Cerrar']);
   });
 
+  it('the team\'s cases and bugs, and each person\'s, open what makes them up; a bug two people found is one row', async () => {
+    await srv.call('PUT', '/api/team', { folder, name: 'Piter Montes' });
+    writeTeamFile(folder, buildTeamFile({ id: 'ana-0000-1111', name: 'Ana Ríos' }, '1.41.0', [{ id: 't-ana', name: 'Funcional', major: false, color: '#3b82c4' }], [anaRun], [anaReport({})]));
+    // Luis's app happens to use the same ids as Ana's: their runs and reports stay apart.
+    const luisRun: TestRun = { ...anaRun, title: 'Luis checks the vendor import on QA', env: 'QA', typeId: 't-luis', passed: 10, failed: 0, blocked: 0, bugs: 2, minutes: 30 };
+    writeTeamFile(folder, buildTeamFile({ id: 'luis-2222-3333', name: 'Luis Vega' }, '1.41.0', [{ id: 't-luis', name: 'Regresión', major: false, color: '#7c3aed' }], [luisRun], [
+      anaReport({ summary: 'Luis found it too.', details: { build: '', modules: [], notes: '', jiraComment: null, bugs: [
+        { title: 'Duplicated contacts', severity: 'Major', key: 'AVM-9001', link: '', module: '' },
+        { title: 'Import ignores the tax id', severity: 'Minor', key: 'AVM-9002', link: '', module: 'Vendors' },
+      ] } }),
+    ]));
+    await openTeam();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Bugs encontrados del equipo: 2. Ver de qué se compone' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Bugs encontrados' });
+    expect(dialog.textContent).toContain('Equipo · Últimos 30 días · 2 bugs en 2 ejecuciones');
+    const rows = within(dialog).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    const shared = rows.find((li) => li.textContent?.includes('AVM-9001'))!;
+    expect(shared.textContent).toMatch(/Encontrado en .* · de (Ana Ríos|Luis Vega)/);
+    expect(shared.textContent).toMatch(/También en .* · de (Ana Ríos|Luis Vega)/);
+    expect(rows.find((li) => li.textContent?.includes('AVM-9002'))!.textContent).toContain('de Luis Vega');
+    // A teammate's report opens read only, as they have it.
+    fireEvent.click(within(rows.find((li) => li.textContent?.includes('AVM-9002'))!).getByRole('button', { name: /^Abrir el reporte de/ }));
+    expect(await screen.findByText('Compartido por Luis Vega desde la carpeta del equipo (solo lectura)')).toBeTruthy();
+    cleanup();
+
+    await openTeam();
+    fireEvent.click(await screen.findByRole('button', { name: 'Casos ejecutados del equipo: 15. Ver de qué se compone' }));
+    dialog = await screen.findByRole('dialog', { name: 'Casos ejecutados' });
+    expect(dialog.textContent).toContain('15 casos en 2 ejecuciones');
+    const body = within(dialog).getAllByRole('row').slice(1).map((tr) => within(tr).getAllByRole('cell').map((td) => td.textContent));
+    expect(body.map((cells) => [cells[1], cells[2], cells[7]])).toEqual(expect.arrayContaining([['Ana Ríos', 'Funcional', '4 / 1 / 0'], ['Luis Vega', 'Regresión', '10 / 0 / 0']]));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
+
+    // One person's number opens only their runs.
+    const perPerson = screen.getByRole('heading', { name: 'Por persona' }).closest('.card') as HTMLElement;
+    fireEvent.click(within(perPerson).getByRole('button', { name: 'Bugs encontrados de Luis Vega: 2. Ver de qué se compone' }));
+    dialog = await screen.findByRole('dialog', { name: 'Bugs encontrados' });
+    expect(dialog.textContent).toContain('Luis Vega · Últimos 30 días · 2 bugs en 1 ejecución');
+    expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent?.includes('AVM-9001') || li.textContent?.includes('AVM-9002'))).toEqual([true, true]);
+    expect(dialog.textContent).not.toContain('de Ana Ríos');
+  });
+
   it('lists the files it could not read', async () => {
     await srv.call('PUT', '/api/team', { folder, name: 'Piter Montes' });
     writeFileSync(path.join(folder, 'broken--00000000.qa-team.json'), '{');

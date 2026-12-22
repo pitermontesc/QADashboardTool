@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 import { formatDmy } from '../../shared/dates';
 import { bugBreakdown, caseBreakdown, sortRuns, type Period } from '../../shared/stats';
-import type { Automation, Settings, TestRun } from '../../shared/types';
+import type { Automation, TestRun, TestType } from '../../shared/types';
 import { reportIn } from './Automations';
 import { useLang, useText } from '../i18n';
-import { Icon, RunsTable, TicketLink, useModalDialog } from './ui';
+import { Cases, Icon, ResultPill, TicketLink, TypeTag, useModalDialog } from './ui';
 
 export type KpiDetail = 'bugs' | 'cases';
 
@@ -30,6 +30,8 @@ const TEXT = {
     unlistedTitle: 'Contados sin detalle',
     unlistedHint: 'Ejecuciones que registraron más bugs de los que lista su reporte (por ejemplo, registradas a mano).',
     unlisted: (n: number) => `${n} ${n === 1 ? 'bug' : 'bugs'}`,
+    by: (name: string) => `de ${name}`,
+    head: { date: 'Fecha', who: 'QA', type: 'Tipo', title: 'Título', ticket: 'Ticket', env: 'Amb.', result: 'Resultado', cases: 'Casos P/F/B' },
   },
   en: {
     close: 'Close',
@@ -52,6 +54,8 @@ const TEXT = {
     unlistedTitle: 'Counted without detail',
     unlistedHint: 'Runs that recorded more bugs than their report lists (logged by hand, for example).',
     unlisted: (n: number) => `${n} ${n === 1 ? 'bug' : 'bugs'}`,
+    by: (name: string) => `by ${name}`,
+    head: { date: 'Date', who: 'QA', type: 'Type', title: 'Title', ticket: 'Ticket', env: 'Env.', result: 'Result', cases: 'Cases P/F/B' },
   },
 };
 
@@ -61,13 +65,19 @@ interface KpiDetailDialogProps {
   /** The runs the card counts: the period's, without rehearsals. */
   runs: readonly TestRun[];
   automations: readonly Automation[];
-  settings: Settings;
-  onOpenReport: (automation: Automation) => void;
+  /** Whose numbers they are, when not only this Mac's: the team, or a teammate's name. */
+  scope?: string;
+  /** Who logged each run, for the team's numbers: rows then name their QA. */
+  ownerOf?: (run: TestRun) => string;
+  typeOf: (run: TestRun) => TestType;
+  /** URL the ticket key is appended to; empty shows the ticket as text. */
+  ticketBase: string;
+  onOpenReport: (automation: Automation, run: TestRun) => void;
   onClose: () => void;
 }
 
 /** What makes up a dashboard number: the bugs behind "Bugs found", or the runs behind "Cases executed". */
-export function KpiDetailDialog({ detail, period, runs, automations, settings, onOpenReport, onClose }: KpiDetailDialogProps) {
+export function KpiDetailDialog({ detail, period, runs, automations, scope, ownerOf, typeOf, ticketBase, onOpenReport, onClose }: KpiDetailDialogProps) {
   const lang = useLang();
   const t = useText(TEXT);
   const dialog = useModalDialog();
@@ -89,10 +99,10 @@ export function KpiDetailDialog({ detail, period, runs, automations, settings, o
   }, [detail, automations, runs, lang]);
   const cases = useMemo(() => (detail === 'cases' ? caseBreakdown(runs) : null), [detail, runs]);
 
-  const runLabel = (r: TestRun): string => `${formatDmy(r.date, lang)} · ${r.env} · ${r.title}`;
+  const runLabel = (r: TestRun): string => `${formatDmy(r.date, lang)} · ${r.env} · ${r.title}${ownerOf ? ` · ${t.by(ownerOf(r))}` : ''}`;
   const reportButton = (automation: Automation | undefined, r: TestRun) =>
     automation ? (
-      <button type="button" className="btn small" onClick={() => onOpenReport(automation)} aria-label={t.openReport(runLabel(r))}>
+      <button type="button" className="btn small" onClick={() => onOpenReport(automation, r)} aria-label={t.openReport(runLabel(r))}>
         {t.report}
       </button>
     ) : null;
@@ -104,6 +114,7 @@ export function KpiDetailDialog({ detail, period, runs, automations, settings, o
           <div>
             <h2 id="kpi-detail-title">{detail === 'bugs' ? t.bugsTitle : t.casesTitle}</h2>
             <p className="hint">
+              {scope && `${scope} · `}
               {t.period(period)}
               {bugs && ` · ${t.bugsSummary(bugs.total, bugs.runCount)}`}
               {cases && ` · ${t.casesSummary(cases.total, cases.runs.length)}`}
@@ -132,10 +143,10 @@ export function KpiDetailDialog({ detail, period, runs, automations, settings, o
                       {b.bug.module && <span className="hint">{b.bug.module}</span>}
                       <span className="hint">
                         {t.foundIn} {runLabel(b.run)}
-                        {b.run.ticket && <> · <TicketLink ticket={b.run.ticket} base={settings.ticketBase} /></>}
+                        {b.run.ticket && <> · <TicketLink ticket={b.run.ticket} base={ticketBase} /></>}
                       </span>
                       {b.alsoIn.length > 0 && (
-                        <span className="hint rep-also">{t.alsoIn} {b.alsoIn.map((r) => `${formatDmy(r.date, lang)} · ${r.env}`).join(', ')}</span>
+                        <span className="hint rep-also">{t.alsoIn} {b.alsoIn.map((r) => `${formatDmy(r.date, lang)} · ${r.env}${ownerOf ? ` · ${t.by(ownerOf(r))}` : ''}`).join(', ')}</span>
                       )}
                       {b.uncounted && <span className="hint text-warn">{t.uncounted(b.run.bugs ?? 0)}</span>}
                     </div>
@@ -159,7 +170,7 @@ export function KpiDetailDialog({ detail, period, runs, automations, settings, o
                       <span className="rep-sev">{t.unlisted(u.count)}</span>
                       <div>
                         <span>{runLabel(u.run)}</span>
-                        {u.run.ticket && <span className="hint"><TicketLink ticket={u.run.ticket} base={settings.ticketBase} /></span>}
+                        {u.run.ticket && <span className="hint"><TicketLink ticket={u.run.ticket} base={ticketBase} /></span>}
                       </div>
                       {reportButton(automationByRun.get(u.run.id), u.run)}
                     </li>
@@ -173,14 +184,42 @@ export function KpiDetailDialog({ detail, period, runs, automations, settings, o
         {cases && (
           <>
             <p className="hint kpi-rule">{t.casesRule}</p>
-            <div className="tablewrap">
-              <RunsTable
-                runs={cases.runs}
-                settings={settings}
-                empty={t.noCases}
-                actions={(r) => reportButton(automationByRun.get(r.id), r)}
-              />
-            </div>
+            {cases.runs.length === 0 ? (
+              <p className="rep-empty">{t.noCases}</p>
+            ) : (
+              <div className="tablewrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{t.head.date}</th>
+                      {ownerOf && <th>{t.head.who}</th>}
+                      <th>{t.head.type}</th>
+                      <th>{t.head.title}</th>
+                      <th>{t.head.ticket}</th>
+                      <th>{t.head.env}</th>
+                      <th>{t.head.result}</th>
+                      <th title="passed / failed / blocked">{t.head.cases}</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cases.runs.map((r) => (
+                      <tr key={r.id}>
+                        <td className="num">{formatDmy(r.date, lang)}</td>
+                        {ownerOf && <td className="who">{ownerOf(r)}</td>}
+                        <td><TypeTag type={typeOf(r)} /></td>
+                        <td>{r.title}</td>
+                        <td className="num"><TicketLink ticket={r.ticket} base={ticketBase} /></td>
+                        <td>{r.env}</td>
+                        <td><ResultPill result={r.result} /></td>
+                        <td className="num"><Cases run={r} /></td>
+                        <td className="num acts">{reportButton(automationByRun.get(r.id), r)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             {cases.withoutCases > 0 && <p className="hint kpi-rule">{t.withoutCases(cases.withoutCases)}</p>}
           </>
         )}

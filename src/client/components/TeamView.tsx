@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { formatDmy, parseYmd, relativeTime, toYmd } from '../../shared/dates';
 import { bugKeysByRun, countedRuns, filterByPeriod, sortRuns, summarize, type Period, type Summary } from '../../shared/stats';
-import type { Automation, Lang, TeamMember, TeamView as TeamData, TestRun } from '../../shared/types';
+import type { Automation, Lang, TeamMember, TeamView as TeamData, TestRun, TestType } from '../../shared/types';
 import { api } from '../api';
 import { useLang, useText } from '../i18n';
 import { useNow } from '../useNow';
 import { KIND_LABEL, VERDICT_TONE } from './Automations';
 import { Icon } from './icons';
 import { ResultPill } from './ui';
+import { KpiDetailDialog, type KpiDetail } from './KpiDetailDialog';
 
 const PERIODS: readonly Period[] = [7, 30, 90, 0];
 /** A teammate whose app has not written for this long is shown as possibly out of date. */
@@ -39,6 +40,8 @@ const TEXT = {
     people: (n: number) => `${n} ${n === 1 ? 'persona' : 'personas'}`,
     passBasis: (num: number, den: number, cases: boolean) => `${num} de ${den} ${cases ? 'casos' : 'ejecuciones'}`,
     bugsOnce: 'un bug con la misma clave cuenta una vez',
+    openKpi: (label: string, n: string) => `${label} del equipo: ${n}. Ver de qué se compone`,
+    openOf: (label: string, who: string, n: number) => `${label} de ${who}: ${n}. Ver de qué se compone`,
     perPerson: 'Por persona',
     cols: { who: 'QA', runs: 'Ejecuciones', cases: 'Casos', pass: 'Pass rate', bugs: 'Bugs', time: 'Tiempo', last: 'Última actividad', file: 'Archivo' },
     runningNow: (what: string) => `Corriendo ${what}`,
@@ -74,6 +77,8 @@ const TEXT = {
     people: (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`,
     passBasis: (num: number, den: number, cases: boolean) => `${num} of ${den} ${cases ? 'cases' : 'runs'}`,
     bugsOnce: 'a bug with the same key counts once',
+    openKpi: (label: string, n: string) => `Team ${label.toLowerCase()}: ${n}. See what makes it up`,
+    openOf: (label: string, who: string, n: number) => `${label} by ${who}: ${n}. See what makes it up`,
     perPerson: 'Per person',
     cols: { who: 'QA', runs: 'Runs', cases: 'Cases', pass: 'Pass rate', bugs: 'Bugs', time: 'Time', last: 'Last activity', file: 'File' },
     runningNow: (what: string) => `Running ${what}`,
@@ -153,6 +158,7 @@ function JoinForm({ initial, t, onSaved, onCancel, onError }: {
 
 interface MemberStats {
   member: TeamMember;
+  /** The period's counted runs, with ids made unique across the team (member id:run id). */
   runs: TestRun[];
   summary: Summary;
   last: string | null;
@@ -168,6 +174,8 @@ export function TeamView({ onOpenReport, onNotice, onError }: TeamViewProps) {
   const [editing, setEditing] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [period, setPeriod] = useState<Period>(30);
+  /** The number whose breakdown is open: the team's (member null) or one person's. */
+  const [detail, setDetail] = useState<{ kind: KpiDetail; member: string | null } | null>(null);
 
   const load = useCallback(() => {
     api.getTeam().then(setView, (error: unknown) => onError(errorText(error)));
@@ -182,31 +190,44 @@ export function TeamView({ onOpenReport, onNotice, onError }: TeamViewProps) {
   const stats = useMemo(() => {
     if (!view || !view.folder) return null;
     const today = parseYmd(todayYmd);
+    // Two apps can use the same ids: the team's runs and reports are told apart by whose they are.
+    const own = (member: TeamMember, id: string): string => `${member.id}:${id}`;
+    const owner = new Map<string, { member: TeamMember; run?: TestRun; automation?: Automation }>();
+    const automations: Automation[] = view.members.flatMap((member) =>
+      member.automations.map((a) => {
+        const id = own(member, a.id);
+        owner.set(id, { member, automation: a });
+        return { ...a, id, runId: a.runId && own(member, a.runId) };
+      }),
+    );
     const members: MemberStats[] = view.members.map((member) => {
-      const runs = filterByPeriod(countedRuns(member.runs), period, today);
+      const runs = filterByPeriod(countedRuns(member.runs), period, today).map((r) => {
+        const id = own(member, r.id);
+        owner.set(id, { member, run: r });
+        return { ...r, id };
+      });
       return {
         member,
         runs,
-        summary: summarize(runs, bugKeysByRun(member.automations)),
+        summary: summarize(runs, bugKeysByRun(automations.filter((a) => owner.get(a.id)?.member === member))),
         last: sortRuns(member.runs)[0]?.date ?? null,
         running: member.automations.find((a) => a.finishedAt === null),
       };
     });
     // Team totals: a Jira bug found by two people counts once.
-    const allKeys = new Map(view.members.flatMap((m) => [...bugKeysByRun(m.automations)]));
-    const total = summarize(members.flatMap((m) => m.runs), allKeys);
+    const total = summarize(members.flatMap((m) => m.runs), bugKeysByRun(automations));
     const from = period === 0 ? 0 : today.getTime() - (period - 1) * 86_400_000;
     const tickets = view.members
       .flatMap((m) => m.automations.filter((a) => a.kind === 'orchestrator' && a.finishedAt !== null && a.startedAt >= from && !a.dryRun).map((a) => ({ a, m })))
       .sort((x, y) => y.a.finishedAt! - x.a.finishedAt!)
       .slice(0, 50);
-    const recent = sortRuns(members.flatMap((m) => m.runs.map((r) => ({ ...r, id: `${m.member.id}:${r.id}` }))))
+    const recent = sortRuns(members.flatMap((m) => m.runs))
       .slice(0, 30)
       .map((r) => {
-        const owner = members.find((m) => r.id.startsWith(`${m.member.id}:`))!.member;
-        return { run: r, owner, type: owner.types.find((ty) => ty.id === r.typeId) };
+        const member = owner.get(r.id)!.member;
+        return { run: r, owner: member, type: member.types.find((ty) => ty.id === r.typeId) };
       });
-    return { members, total, tickets, recent };
+    return { members, total, tickets, recent, automations, owner };
   }, [view, period, todayYmd]);
 
   const leave = async (): Promise<void> => {
@@ -248,15 +269,18 @@ export function TeamView({ onOpenReport, onNotice, onError }: TeamViewProps) {
   }
 
   const me = view.members.find((m) => m.me);
-  const kpis: [string, string, string, string][] = stats
+  const kpis: [string, string, string, string, KpiDetail?][] = stats
     ? [
         [t.executions, String(stats.total.executions), t.people(view.members.length), ''],
-        [t.cases, String(stats.total.cases), '', ''],
+        [t.cases, String(stats.total.cases), '', '', 'cases'],
         [t.passRate, pct(stats.total.passRate), stats.total.passRateBasis === 'none' ? '' : t.passBasis(stats.total.passNumerator, stats.total.passDenominator, stats.total.passRateBasis === 'cases'), passTone(stats.total.passRate)],
-        [t.bugs, String(stats.total.bugs), t.bugsOnce, stats.total.bugs ? 'bad' : ''],
+        [t.bugs, String(stats.total.bugs), t.bugsOnce, stats.total.bugs ? 'bad' : '', 'bugs'],
         [t.time, t.hours(stats.total.minutes), '', ''],
       ]
     : [];
+  const unknownType = (): TestType => ({ id: '', name: lang === 'en' ? '(deleted type)' : '(tipo eliminado)', major: false, color: '#888888' });
+  const ownerOf = (run: TestRun): TeamMember | undefined => stats?.owner.get(run.id)?.member;
+  const shownMember = detail?.member ? stats?.members.find((m) => m.member.id === detail.member) : undefined;
 
   return (
     <section className="team">
@@ -301,14 +325,35 @@ export function TeamView({ onOpenReport, onNotice, onError }: TeamViewProps) {
         </div>
       </div>
       <div className="kpis">
-        {kpis.map(([label, value, sub, tone]) => (
-          <div key={label} className="card kpi">
-            <div className="lbl">{label}</div>
+        {kpis.map(([label, value, sub, tone, opens]) => (
+          <div key={label} className={`card kpi${opens ? ' opens' : ''}`}>
+            <div className="lbl">
+              {label}
+              {opens && <> <Icon name="chevron" size={12} /></>}
+            </div>
             <div className={`val${tone ? ` text-${tone}` : ''}`}>{value}</div>
             <div className="sub">{sub || ' '}</div>
+            {opens && <button type="button" className="kpi-open" aria-label={t.openKpi(label, value)} onClick={() => setDetail({ kind: opens, member: null })} />}
           </div>
         ))}
       </div>
+      {stats && detail && (detail.member === null || shownMember) && (
+        <KpiDetailDialog
+          detail={detail.kind}
+          period={period}
+          runs={shownMember ? shownMember.runs : stats.members.flatMap((m) => m.runs)}
+          automations={shownMember ? stats.automations.filter((a) => stats.owner.get(a.id)?.member === shownMember.member) : stats.automations}
+          scope={shownMember ? shownMember.member.name : t.title}
+          ownerOf={shownMember ? undefined : (r) => ownerOf(r)?.name ?? '—'}
+          typeOf={(r) => ownerOf(r)?.types.find((ty) => ty.id === r.typeId) ?? unknownType()}
+          ticketBase=""
+          onOpenReport={(a) => {
+            const source = stats.owner.get(a.id);
+            if (source?.automation) onOpenReport(source.automation, source.member);
+          }}
+          onClose={() => setDetail(null)}
+        />
+      )}
 
       <div className="card">
         <h3>{t.perPerson}</h3>
@@ -331,9 +376,17 @@ export function TeamView({ onOpenReport, onNotice, onError }: TeamViewProps) {
                       )}
                     </td>
                     <td className="num">{summary.executions}</td>
-                    <td className="num">{summary.cases}</td>
+                    <td className="num">
+                      {summary.cases > 0 ? (
+                        <button type="button" className="link-btn" aria-label={t.openOf(t.cases, member.name, summary.cases)} onClick={() => setDetail({ kind: 'cases', member: member.id })}>{summary.cases}</button>
+                      ) : summary.cases}
+                    </td>
                     <td className={`num text-${passTone(summary.passRate)}`}>{pct(summary.passRate)}</td>
-                    <td className="num">{summary.bugs}</td>
+                    <td className="num">
+                      {summary.bugs > 0 ? (
+                        <button type="button" className="link-btn" aria-label={t.openOf(t.bugs, member.name, summary.bugs)} onClick={() => setDetail({ kind: 'bugs', member: member.id })}>{summary.bugs}</button>
+                      ) : summary.bugs}
+                    </td>
                     <td className="num">{t.hours(summary.minutes)}</td>
                     <td>{last ? formatDmy(last, lang) : '—'}</td>
                     <td className={stale ? 'text-warn' : 'hint'} title={stale ? t.stale : member.file}>

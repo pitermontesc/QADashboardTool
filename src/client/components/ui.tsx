@@ -49,7 +49,7 @@ export function TicketLink({ ticket, base }: { ticket: string; base: string }) {
   );
 }
 
-function Cases({ run }: { run: TestRun }) {
+export function Cases({ run }: { run: TestRun }) {
   if (run.passed === null && run.failed === null && run.blocked === null) return <span className="hint">—</span>;
   return (
     <>

@@ -496,6 +496,7 @@ The **Team** tab (`⌘4`, also under **View → Team**) puts your runs and repor
 
 - **Team summary** for the period: runs, cases, pass rate, bugs (a Jira bug two people found counts once) and time, like the dashboard but for everyone.
 - **Per person:** each QA's numbers, what they are running right now, and how long ago their file was updated. A file not updated for days is marked: their app may be closed or not syncing.
+- **Cases executed** and **Bugs found** open what makes them up, as on the dashboard: click the team's card for everyone's runs and bugs, with a **QA** column and the name of who found each bug, or click a number in a person's row for only theirs. A bug two people found with the same Jira key is one row. **Report** opens a teammate's report read only.
 - **Validated tickets:** the orchestrator runs of the period and who ran them. Click one to open its report; a teammate's report is read only (**Shared by…**).
 - **Latest team runs**, with who logged each one.
 

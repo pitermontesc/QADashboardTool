@@ -705,8 +705,9 @@ export function Dashboard({
           period={period}
           runs={view.inPeriod}
           automations={automations}
-          settings={settings}
-          onOpenReport={onOpenReport}
+          typeOf={(r) => findType(settings, r.typeId)}
+          ticketBase={settings.ticketBase}
+          onOpenReport={(a) => onOpenReport(a)}
           onClose={() => setDetail(null)}
         />
       )}

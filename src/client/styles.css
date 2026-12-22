@@ -862,3 +862,4 @@ dialog.kpi-detail{width:min(1040px,96vw)}
 .kpi-detail .rep-sev{min-width:86px;text-align:center;flex:none}
 .kpi-detail .notes{display:none}
 .kpi-detail td.acts{white-space:nowrap}
+.kpi-detail td.who{white-space:nowrap}
