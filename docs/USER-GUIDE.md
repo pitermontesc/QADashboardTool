@@ -604,6 +604,8 @@ Changes are saved together with **Save sites & skills**; **Restore defaults** br
 
 Passwords are kept encrypted with a key macOS keeps in the Keychain for this app, in `site-logins.json` next to the data file. They never come back to the screen, are not in the backups or exports, and only work on this Mac and user account. This only works in the desktop app; **Delete** removes a site's sign-in.
 
+Each password is tied to the address its site had when you saved it (`https://`, the domain and the port; the path does not count). If you later change the site's URL to another address in **Settings**, the app does not send the saved password there: it does not sign in on its own, **Try** is off, and the row says the URL changed. Type the password again and click **Save** to use it with the new URL.
+
 **Language.** English or Spanish (see [Language: English or Spanish](#language-english-or-spanish)).
 
 **Daily goal.** How many runs a day fill the **Your day** ring on the dashboard (1 to 50; 3 by default).

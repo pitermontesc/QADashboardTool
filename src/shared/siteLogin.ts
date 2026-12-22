@@ -1,7 +1,7 @@
 import type { Lang } from './types.js';
 
 /** Why the app could not sign in to a site in Chrome. */
-export const LOGIN_FAILURES = ['unavailable', 'chrome-closed', 'js-off', 'not-allowed', 'rejected', 'mfa', 'no-form', 'timeout', 'error'] as const;
+export const LOGIN_FAILURES = ['unavailable', 'url-changed', 'chrome-closed', 'js-off', 'not-allowed', 'rejected', 'mfa', 'no-form', 'timeout', 'error'] as const;
 export type LoginFailure = (typeof LOGIN_FAILURES)[number];
 
 /** What a sign-in attempt did: signed in, found the session still open, or failed and why. */
@@ -13,6 +13,8 @@ export type SiteLoginResult =
 export interface SiteLoginView {
   site: string;
   username: string;
+  /** The site URL points to another address than when the password was saved: it is not used until typed again. */
+  urlChanged?: true;
 }
 
 export interface SiteLoginList {
@@ -24,6 +26,7 @@ export interface SiteLoginList {
 const FAILURE_TEXT: Record<Lang, Record<LoginFailure, string>> = {
   es: {
     unavailable: 'Guardar contraseñas solo funciona en la app de escritorio (las cifra con el Llavero de macOS).',
+    'url-changed': 'La URL del sitio cambió desde que se guardó la contraseña: escríbela de nuevo para usarla con la URL nueva.',
     'chrome-closed': 'Chrome no está abierto. Ábrelo y vuelve a intentarlo.',
     'js-off': 'Chrome no deja que la app rellene el formulario. Actívalo en Chrome: Ver → Opciones para desarrolladores → Permitir JavaScript desde eventos de Apple.',
     'not-allowed': 'macOS no deja que QA Dashboard controle Chrome. Actívalo en Ajustes del Sistema → Privacidad y seguridad → Automatización → QA Dashboard → Google Chrome.',
@@ -35,6 +38,7 @@ const FAILURE_TEXT: Record<Lang, Record<LoginFailure, string>> = {
   },
   en: {
     unavailable: 'Saving passwords only works in the desktop app (it encrypts them with the macOS Keychain).',
+    'url-changed': 'The site URL changed since the password was saved: type it again to use it with the new URL.',
     'chrome-closed': 'Chrome is not open. Open it and try again.',
     'js-off': 'Chrome does not let the app fill in the form. Turn it on in Chrome: View → Developer → Allow JavaScript from Apple Events.',
     'not-allowed': 'macOS does not let QA Dashboard control Chrome. Turn it on in System Settings → Privacy & Security → Automation → QA Dashboard → Google Chrome.',

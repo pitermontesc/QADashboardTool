@@ -19,14 +19,27 @@ export type ChromeLogin = (url: string, username: string, password: string) => P
 
 const fileSchema = z.object({
   version: z.literal(1),
-  sites: z.record(z.string(), z.object({ username: z.string(), secret: z.string() })),
+  // `origin`: the address (scheme, host and port) the site had when the password was saved; missing
+  // in files from before v1.40.0 until `bindUnbound` fills it in.
+  sites: z.record(z.string(), z.object({ username: z.string(), secret: z.string(), origin: z.string().optional() })),
 });
 type LoginFile = z.infer<typeof fileSchema>;
+
+/** The address a site URL points to: scheme, host and port, without the path. */
+export const originOf = (url: string): string | undefined => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return undefined;
+  }
+};
 
 /**
  * The sign-ins of the sites under test, in `site-logins.json` next to the data file. The usernames
  * are plain; each password is encrypted with the SecretBox, so the file is useless on another Mac
- * or user account. It is not part of the backups or the exports.
+ * or user account. It is not part of the backups or the exports. Each password is bound to the
+ * address its site had when it was saved, and is only given out for that address: if the site URL
+ * changes, it is never sent to the new one until the QA types it again.
  */
 export class SiteLoginStore {
   constructor(
@@ -52,18 +65,33 @@ export class SiteLoginStore {
     chmodSync(this.file, 0o600);
   }
 
-  list(): SiteLoginView[] {
-    return Object.entries(this.read().sites).map(([site, { username }]) => ({ site, username }));
+  /** The saved sign-ins; `urlOf` gives each site's current URL, to say which ones changed address. */
+  list(urlOf: (site: string) => string | undefined): SiteLoginView[] {
+    return Object.entries(this.read().sites).map(([site, saved]) =>
+      this.boundTo(saved, urlOf(site)) ? { site, username: saved.username } : { site, username: saved.username, urlChanged: true },
+    );
   }
 
-  has(site: string): boolean {
-    return this.available && site in this.read().sites;
+  private boundTo(saved: { origin?: string }, url: string | undefined): boolean {
+    const origin = url === undefined ? undefined : originOf(url);
+    return origin !== undefined && saved.origin === origin;
   }
 
-  /** The site's username and password, or none if it has none or it cannot be decrypted here. */
-  get(site: string): { username: string; password: string } | undefined {
+  /** Whether the site has a sign-in saved for this URL. */
+  has(site: string, url: string): boolean {
     const saved = this.read().sites[site];
-    if (!saved || !this.box?.available()) return undefined;
+    return this.available && saved !== undefined && this.boundTo(saved, url);
+  }
+
+  /** Whether the site has a saved sign-in, for this URL or another one. */
+  saved(site: string): boolean {
+    return site in this.read().sites;
+  }
+
+  /** The site's username and password for this URL, or none if it has none for it or it cannot be decrypted here. */
+  get(site: string, url: string): { username: string; password: string } | undefined {
+    const saved = this.read().sites[site];
+    if (!saved || !this.boundTo(saved, url) || !this.box?.available()) return undefined;
     try {
       return { username: saved.username, password: this.box.decrypt(Buffer.from(saved.secret, 'base64')) };
     } catch {
@@ -71,15 +99,35 @@ export class SiteLoginStore {
     }
   }
 
-  /** Saves a site's sign-in; without a password, keeps the one already saved (to change only the username). */
-  save(site: string, username: string, password?: string): void {
+  /**
+   * Saves a site's sign-in for its URL; without a password, keeps the one already saved for that
+   * same URL (to change only the username).
+   */
+  save(site: string, url: string, username: string, password?: string): void {
     if (!this.box?.available()) throw new Error('unavailable');
+    const origin = originOf(url);
+    if (origin === undefined) throw new Error('invalid url');
     const data = this.read();
-    const kept = data.sites[site]?.secret;
-    if (!password && !kept) throw new Error('missing password');
-    const secret = password ? this.box.encrypt(password).toString('base64') : kept!;
-    data.sites[site] = { username, secret };
+    const kept = data.sites[site];
+    if (!password && (!kept || !this.boundTo(kept, url))) throw new Error('missing password');
+    const secret = password ? this.box.encrypt(password).toString('base64') : kept!.secret;
+    data.sites[site] = { username, secret, origin };
     this.write(data);
+  }
+
+  /** Binds the passwords saved before v1.40.0 (with no address) to the URL their site has now. */
+  bindUnbound(urlOf: (site: string) => string | undefined): void {
+    if (!existsSync(this.file)) return;
+    const data = this.read();
+    let changed = false;
+    for (const [site, saved] of Object.entries(data.sites)) {
+      const url = urlOf(site);
+      const origin = saved.origin === undefined && url !== undefined ? originOf(url) : undefined;
+      if (origin === undefined) continue;
+      saved.origin = origin;
+      changed = true;
+    }
+    if (changed) this.write(data);
   }
 
   remove(site: string): boolean {

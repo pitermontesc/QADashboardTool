@@ -1213,6 +1213,9 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
 
   // ── Sign-in to the sites: the app signs in when a session expires, never Claude ──────────────────
   const siteLogins = new SiteLoginStore(path.join(path.dirname(store.file), 'site-logins.json'), options.secrets);
+  /** A site's current URL, which its saved password must match to be used. */
+  const siteUrl = (id: string): string | undefined => findSite(id, store.getState().settings.qa)?.url;
+  siteLogins.bindUnbound(siteUrl);
   const signInChrome = options.chromeLogin ?? chromeLogin;
   const autoLoginGapMs = options.autoLoginGapMs ?? AUTO_LOGIN_GAP_MS;
   /** When the app last signed in on its own to each site. */
@@ -1223,7 +1226,11 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   /** Signs in to a site with its saved username and password; logs the outcome, never the password. */
   const signIn = async (siteId: string, how: 'auto' | 'test'): Promise<SiteLoginResult> => {
     const site = findSite(siteId, store.getState().settings.qa);
-    const login = siteLogins.get(siteId);
+    if (site && siteLogins.saved(siteId) && !siteLogins.has(siteId, site.url)) {
+      log.warn('site.login', { site: siteId, how, reason: 'url-changed' });
+      return { ok: false, reason: 'url-changed' };
+    }
+    const login = site && siteLogins.get(siteId, site.url);
     if (!site || !login) return { ok: false, reason: 'unavailable' };
     signingIn.add(siteId);
     try {
@@ -1237,7 +1244,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   };
 
   const canAutoLogin = (site: string): boolean =>
-    !signingIn.has(site) && siteLogins.has(site) && Date.now() - (autoLoginAt.get(site) ?? -Infinity) >= autoLoginGapMs;
+    !signingIn.has(site) && siteLogins.has(site, siteUrl(site) ?? '') && Date.now() - (autoLoginAt.get(site) ?? -Infinity) >= autoLoginGapMs;
 
   /**
    * The session expired with runs waiting: the site pauses while the app signs in, and goes on by
@@ -1464,7 +1471,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   };
   const loginList = (): SiteLoginList => {
     const ids = new Set(store.getState().settings.qa.sites.map((s) => s.id));
-    return { available: siteLogins.available, logins: siteLogins.list().filter((l) => ids.has(l.site)) };
+    return { available: siteLogins.available, logins: siteLogins.list(siteUrl).filter((l) => ids.has(l.site)) };
   };
   api.get('/site-logins', (_req, res) => {
     res.json(loginList());
@@ -1475,8 +1482,12 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
       .object({ username: z.string().trim().min(1, 'The username is missing').max(200), password: z.string().max(500).optional() })
       .parse(req.body);
     if (!siteLogins.available) throw new HttpError(409, 'Saving passwords only works in the desktop app (it encrypts them with the macOS Keychain)');
-    if (!password && !siteLogins.list().some((l) => l.site === site)) throw new HttpError(400, 'The password is missing');
-    siteLogins.save(site, username, password || undefined);
+    const url = siteUrl(site)!;
+    if (!password && siteLogins.saved(site) && !siteLogins.has(site, url)) {
+      throw new HttpError(400, 'The site URL changed since the password was saved: type the password again');
+    }
+    if (!password && !siteLogins.saved(site)) throw new HttpError(400, 'The password is missing');
+    siteLogins.save(site, url, username, password || undefined);
     log.info('site.login.saved', { site });
     res.json(loginList());
   });
@@ -1488,7 +1499,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   /** Tries the saved sign-in now, in a new Chrome tab; refused while a run uses that site. */
   api.post('/site-logins/:site/test', async (req, res) => {
     const site = siteParam(req.params.site);
-    if (!siteLogins.get(site)) throw new HttpError(404, 'This site has no saved sign-in');
+    if (!siteLogins.saved(site) || !siteLogins.available) throw new HttpError(404, 'This site has no saved sign-in');
     if (laneBusy(site) || signingIn.has(site)) throw new HttpError(409, 'A run is using this site right now: try when it finishes');
     res.json(await signIn(site, 'test'));
   });

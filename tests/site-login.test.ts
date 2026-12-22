@@ -1,4 +1,5 @@
-import { readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { ChromeLogin, SecretBox } from '../src/server/siteLogins';
@@ -13,6 +14,12 @@ import { startServer } from './helpers';
  * ends BLOCKED because the site's session expired, the app signs in to that site in Chrome with the
  * saved username and password, and the queue goes on by itself; if it cannot, the site stays paused
  * saying why. It signs in on its own at most once every 15 minutes per site, so it never loops.
+ *
+ * Contract (v1.40.0): a saved password is bound to the address (scheme, host and port) its site had
+ * when it was saved. If the site's URL is changed to another address, the app never sends that
+ * password there: it does not sign in (on its own or when tried), the list says the URL changed, and
+ * keeping the password while changing the username is refused until the QA types it again. A
+ * password saved before v1.40.0 is bound to its site's URL when the app starts.
  */
 
 /** Stands in for the Keychain: reversible, and the password is never in its output. */
@@ -92,6 +99,82 @@ describe('Saved site sign-ins', () => {
   });
 });
 
+describe('A saved password is bound to the URL of its site', () => {
+  const logins: string[] = [];
+  const chromeLogin: ChromeLogin = async (url) => {
+    logins.push(url);
+    return { ok: true, state: 'signed-in' };
+  };
+  let srv: Awaited<ReturnType<typeof startServer>>;
+  beforeAll(async () => {
+    srv = await startServer({ secrets: box, chromeLogin });
+  });
+  afterAll(() => srv.close());
+  afterEach(() => {
+    logins.length = 0;
+  });
+  /** Changes the URL of a site in the settings, as the QA does in Settings. */
+  const moveSite = async (site: string, url: string) => {
+    const { settings } = (await srv.call('GET', '/api/state')).body;
+    const sites = settings.qa.sites.map((s: { id: string }) => (s.id === site ? { ...s, url } : s));
+    expect((await srv.call('PUT', '/api/settings', { ...settings, qa: { ...settings.qa, sites } })).status).toBe(200);
+  };
+
+  it('is never sent to another address after the site URL changes, until the QA types it again', async () => {
+    await srv.call('PUT', '/api/site-logins/qa', { username: 'qa.tester', password: PASSWORD });
+    await moveSite('qa', 'https://elsewhere.example.com');
+
+    expect((await srv.call('POST', '/api/site-logins/qa/test', {})).body).toEqual({ ok: false, reason: 'url-changed' });
+    expect((await srv.call('GET', '/api/site-logins')).body.logins).toEqual([{ site: 'qa', username: 'qa.tester', urlChanged: true }]);
+    // Changing only the username would carry the old password to the new address.
+    expect((await srv.call('PUT', '/api/site-logins/qa', { username: 'other.tester' })).status).toBe(400);
+    expect(logins).toEqual([]);
+
+    // Typed again, it is bound to the new address.
+    await srv.call('PUT', '/api/site-logins/qa', { username: 'qa.tester', password: PASSWORD });
+    expect((await srv.call('GET', '/api/site-logins')).body.logins).toEqual([{ site: 'qa', username: 'qa.tester' }]);
+    expect((await srv.call('POST', '/api/site-logins/qa/test', {})).body).toEqual({ ok: true, state: 'signed-in' });
+    expect(logins).toEqual(['https://elsewhere.example.com']);
+
+    // Nor does it go back to the first address by itself.
+    await moveSite('qa', 'https://test.alpinedatasolutions.com');
+    expect((await srv.call('POST', '/api/site-logins/qa/test', {})).body).toEqual({ ok: false, reason: 'url-changed' });
+    expect(logins).toHaveLength(1);
+    await srv.call('DELETE', '/api/site-logins/qa');
+  });
+
+  it('counts http and another port as another address, but not another path on the same one', async () => {
+    await srv.call('PUT', '/api/site-logins/stg', { username: 'stg.tester', password: PASSWORD });
+    await moveSite('stg', 'https://staging.alpinevm.com/app/');
+    expect((await srv.call('POST', '/api/site-logins/stg/test', {})).body).toEqual({ ok: true, state: 'signed-in' });
+    await moveSite('stg', 'http://staging.alpinevm.com');
+    expect((await srv.call('POST', '/api/site-logins/stg/test', {})).body).toEqual({ ok: false, reason: 'url-changed' });
+    await moveSite('stg', 'https://staging.alpinevm.com:8443');
+    expect((await srv.call('POST', '/api/site-logins/stg/test', {})).body).toEqual({ ok: false, reason: 'url-changed' });
+    expect(logins).toEqual(['https://staging.alpinevm.com/app/']);
+    await moveSite('stg', 'https://staging.alpinevm.com');
+    await srv.call('DELETE', '/api/site-logins/stg');
+  });
+
+  it('binds a password saved before to the site URL the app starts with', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'qa-dash-'));
+    const secret = box.encrypt(PASSWORD).toString('base64');
+    writeFileSync(path.join(dir, 'site-logins.json'), JSON.stringify({ version: 1, sites: { qa: { username: 'qa.tester', secret } } }));
+    const old = await startServer({ secrets: box, chromeLogin }, dir);
+    try {
+      expect((await old.call('GET', '/api/site-logins')).body.logins).toEqual([{ site: 'qa', username: 'qa.tester' }]);
+      expect((await old.call('POST', '/api/site-logins/qa/test', {})).body).toEqual({ ok: true, state: 'signed-in' });
+      const { settings } = (await old.call('GET', '/api/state')).body;
+      const sites = settings.qa.sites.map((s: { id: string }) => (s.id === 'qa' ? { ...s, url: 'https://elsewhere.example.com' } : s));
+      await old.call('PUT', '/api/settings', { ...settings, qa: { ...settings.qa, sites } });
+      expect((await old.call('POST', '/api/site-logins/qa/test', {})).body).toEqual({ ok: false, reason: 'url-changed' });
+      expect(logins).toEqual(['https://test.alpinedatasolutions.com']);
+    } finally {
+      await old.close();
+    }
+  });
+});
+
 describe('An expired session with a saved sign-in', () => {
   const tickets = ['AVM-1', 'AVM-2'];
   const jira: typeof fetch = async () =>
@@ -161,6 +244,21 @@ describe('An expired session with a saved sign-in', () => {
       expect(paused).toMatch(/^La sesión de QA expiró y la app no pudo iniciar sesión: Chrome no deja que la app rellene el formulario\. .*Permitir JavaScript desde eventos de Apple\..*pulsa Reanudar/);
       expect(await t.inProgress()).toEqual([]);
       expect((await t.state()).queue.items.map((q: { target: string }) => q.target)).toEqual(['AVM-1', 'AVM-2']);
+    } finally {
+      await t.srv.close();
+    }
+  });
+
+  it('a site whose URL changed after the password was saved pauses as before, without trying', async () => {
+    const t = await setup({ ok: true, state: 'signed-in' });
+    try {
+      const { settings } = await t.state();
+      const sites = settings.qa.sites.map((s: { id: string }) => (s.id === 'qa' ? { ...s, url: 'https://elsewhere.example.com' } : s));
+      await t.srv.call('PUT', '/api/settings', { ...settings, qa: { ...settings.qa, sites } });
+      await t.srv.call('POST', '/api/queue', { keys: tickets });
+      await t.finish('AVM-1', EXPIRED);
+      expect(t.logins).toEqual([]);
+      expect((await t.state()).queue.paused.qa).toMatch(/^La sesión de QA expiró en Chrome/);
     } finally {
       await t.srv.close();
     }

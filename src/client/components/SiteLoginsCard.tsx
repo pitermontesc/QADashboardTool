@@ -13,7 +13,8 @@ const TEXT = {
     stored: 'Las contraseñas se guardan cifradas con el Llavero de macOS en site-logins.json, junto a los datos; nunca vuelven a la pantalla, no van en los respaldos y solo sirven en esta Mac.',
     unavailable: 'Guardar contraseñas solo funciona en la app de escritorio: abre QA Dashboard desde Aplicaciones.',
     site: 'Sitio', username: 'Usuario', password: 'Contraseña',
-    savedPh: '•••••••• guardada', newPh: 'Contraseña',
+    savedPh: '•••••••• guardada', newPh: 'Contraseña', againPh: 'Escríbela de nuevo',
+    urlChanged: (name: string, url: string) => `La URL de ${name} cambió a ${url} desde que guardaste la contraseña. La app no la usa con la URL nueva hasta que la escribas de nuevo.`,
     save: 'Guardar', test: 'Probar', remove: 'Borrar',
     removeLabel: (name: string) => `Borrar el inicio de sesión de ${name}`,
     testing: 'Probando…',
@@ -29,7 +30,8 @@ const TEXT = {
     stored: 'Passwords are kept encrypted with the macOS Keychain in site-logins.json, next to the data; they never come back to the screen, are not in the backups and only work on this Mac.',
     unavailable: 'Saving passwords only works in the desktop app: open QA Dashboard from Applications.',
     site: 'Site', username: 'Username', password: 'Password',
-    savedPh: '•••••••• saved', newPh: 'Password',
+    savedPh: '•••••••• saved', newPh: 'Password', againPh: 'Type it again',
+    urlChanged: (name: string, url: string) => `The ${name} URL changed to ${url} since you saved the password. The app does not use it with the new URL until you type it again.`,
     save: 'Save', test: 'Try', remove: 'Delete',
     removeLabel: (name: string) => `Delete the ${name} sign-in`,
     testing: 'Trying…',
@@ -104,7 +106,9 @@ export function SiteLoginsCard({ sites, onNotice, onError }: SiteLoginsCardProps
         {sites.map((site) => {
           const saved = savedFor(site.id);
           const draft = draftFor(site.id);
-          const canSave = available && busy === null && draft.username.trim() !== '' && (draft.password !== '' || (saved !== undefined && draft.username.trim() !== saved.username));
+          const changed = saved?.urlChanged === true;
+          const canSave =
+            available && busy === null && draft.username.trim() !== '' && (draft.password !== '' || (saved !== undefined && !changed && draft.username.trim() !== saved.username));
           return (
             <div className="login-row" role="row" key={site.id}>
               <span className="login-site" role="cell" title={site.url}>{site.name || site.id}</span>
@@ -122,13 +126,13 @@ export function SiteLoginsCard({ sites, onNotice, onError }: SiteLoginsCardProps
                 type="password"
                 autoComplete="new-password"
                 disabled={!available}
-                placeholder={saved ? t.savedPh : t.newPh}
+                placeholder={changed ? t.againPh : saved ? t.savedPh : t.newPh}
                 value={draft.password}
                 onChange={(e) => setDraft(site.id, { password: e.target.value })}
               />
               <span className="login-actions" role="cell">
                 <button className="btn small primary" disabled={!canSave} onClick={() => void act(site, 'save')}>{t.save}</button>
-                <button className="btn small" disabled={!saved || !available || busy !== null} onClick={() => void act(site, 'test')}>
+                <button className="btn small" disabled={!saved || changed || !available || busy !== null} onClick={() => void act(site, 'test')}>
                   {busy === `test:${site.id}` ? t.testing : t.test}
                 </button>
                 <button
@@ -141,6 +145,7 @@ export function SiteLoginsCard({ sites, onNotice, onError }: SiteLoginsCardProps
                   <Icon name="trash" size={15} />
                 </button>
               </span>
+              {changed && <p className="hint warn login-changed" role="note">{t.urlChanged(site.name || site.id, site.url)}</p>}
             </div>
           );
         })}

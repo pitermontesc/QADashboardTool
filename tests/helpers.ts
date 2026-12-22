@@ -5,9 +5,9 @@ import path from 'node:path';
 import { createApp, type AppOptions } from '../src/server/app';
 import { Store } from '../src/server/store';
 
-/** Starts the real API on a free port with a temporary data file. */
-export async function startServer(options: AppOptions = {}) {
-  const file = path.join(mkdtempSync(path.join(tmpdir(), 'qa-dash-')), 'qa-tests.json');
+/** Starts the real API on a free port with a temporary data file (in `dataDir` when given, to start from files already there). */
+export async function startServer(options: AppOptions = {}, dataDir?: string) {
+  const file = path.join(dataDir ?? mkdtempSync(path.join(tmpdir(), 'qa-dash-')), 'qa-tests.json');
   // Tests never launch the real Claude to translate.
   const translateReport: AppOptions['translateReport'] = async () => {
     throw new Error('no translator in tests');
