@@ -20,6 +20,7 @@ import { useNow } from '../useNow';
 import { Icon } from './icons';
 import { findType, JiraStatus, MOD, ResultPill, ticketTone } from './ui';
 import { TodayPanel } from './TodayPanel';
+import { KpiDetailDialog, type KpiDetail } from './KpiDetailDialog';
 import { bestWeek, bucketSummaries, change, dayStreak, nextStep, previousPeriod, type Change } from '../../shared/momentum';
 import { DEFAULT_DAILY_GOAL } from '../../shared/defaults';
 
@@ -78,6 +79,7 @@ const TEXT = {
     inPeriod: 'en el período',
     noneInPeriod: 'ninguno en el período',
     kpiTime: 'Tiempo',
+    openKpi: (label: string, n: number | string) => `${label}: ${n}. Ver de qué se compone`,
     rehearsals: (n: number) =>
       n === 1
         ? 'Una ejecución en modo prueba no cuenta en estos números: sigue en Registros con su reporte.'
@@ -155,6 +157,7 @@ const TEXT = {
     inPeriod: 'in the period',
     noneInPeriod: 'none in the period',
     kpiTime: 'Time',
+    openKpi: (label: string, n: number | string) => `${label}: ${n}. See what makes it up`,
     rehearsals: (n: number) =>
       n === 1
         ? 'One run in test mode does not count in these numbers: it stays in Runs with its report.'
@@ -532,6 +535,8 @@ export function Dashboard({
   onDismissAutomation, onOpenReport, onNewRun, onOpenSettings, onCheckScenarios, onOpenScenarios,
 }: DashboardProps) {
   const [period, setPeriod] = useState<Period>(30);
+  /** The number whose breakdown is open, if any. */
+  const [detail, setDetail] = useState<KpiDetail | null>(null);
   const lang = useLang();
   const t = useText(TEXT);
   const now = useNow();
@@ -576,6 +581,8 @@ export function Dashboard({
     change: Change | null;
     /** Which direction is good news; null when neither is (more bugs found, more time). */
     good: 'up' | 'down' | null;
+    /** The breakdown a click on the card opens. */
+    opens?: KpiDetail;
   }
   const kpis: Kpi[] = [
     {
@@ -584,7 +591,7 @@ export function Dashboard({
     },
     {
       label: t.kpiCases, value: summary.cases, sub: `${summary.failed} failed · ${summary.blocked} blocked`,
-      series: series.map((s) => s.cases), change: change(summary.cases, previous?.cases ?? null, 'percent'), good: 'up',
+      series: series.map((s) => s.cases), change: change(summary.cases, previous?.cases ?? null, 'percent'), good: 'up', opens: 'cases',
     },
     {
       label: 'Pass rate',
@@ -598,7 +605,7 @@ export function Dashboard({
     },
     {
       label: t.kpiBugs, value: summary.bugs, sub: summary.bugs ? t.inPeriod : t.noneInPeriod, tone: summary.bugs ? 'bad' : undefined,
-      series: series.map((s) => s.bugs), change: change(summary.bugs, previous?.bugs ?? null, 'percent'), good: null,
+      series: series.map((s) => s.bugs), change: change(summary.bugs, previous?.bugs ?? null, 'percent'), good: null, opens: 'bugs',
     },
     {
       label: t.kpiTime, value: `${(summary.minutes / 60).toFixed(1)} h`, sub: `${summary.minutes} min`,
@@ -675,17 +682,34 @@ export function Dashboard({
 
       <div className="kpis">
         {kpis.map((kpi) => (
-          <div key={kpi.label} className="card kpi">
-            <div className="lbl">{kpi.label}</div>
+          <div key={kpi.label} className={`card kpi${kpi.opens ? ' opens' : ''}`}>
+            <div className="lbl">
+              {kpi.label}
+              {kpi.opens && <> <Icon name="chevron" size={12} /></>}
+            </div>
             <div className="kpi-row">
               <div className={`val${kpi.tone ? ` text-${kpi.tone}` : ''}`}>{kpi.value}</div>
               <Sparkline values={kpi.series} line={kpi.line} />
             </div>
             {period !== 0 && <Delta value={kpi.change} good={kpi.good} label={t.versus(period)} />}
             <div className="sub">{kpi.sub || ' '}</div>
+            {kpi.opens && (
+              <button type="button" className="kpi-open" aria-label={t.openKpi(kpi.label, kpi.value)} onClick={() => setDetail(kpi.opens!)} />
+            )}
           </div>
         ))}
       </div>
+      {detail && (
+        <KpiDetailDialog
+          detail={detail}
+          period={period}
+          runs={view.inPeriod}
+          automations={automations}
+          settings={settings}
+          onOpenReport={onOpenReport}
+          onClose={() => setDetail(null)}
+        />
+      )}
       {(view.bestWeek || view.streak.best > 0) && (
         <p className="hint records">
           <span className="records-label">{t.records}</span>

@@ -458,6 +458,13 @@ From top to bottom:
 
 Each KPI has a small chart of its value per day (7 and 30 days) or per week (90 days and All), and, except in **All**, how it moved against the period of the same length right before: in percent, or in points for the pass rate. Green is good news and red bad news; bugs and time are shown in gray, since more of either is neither. Nothing is shown when the previous period has no data. Under the KPIs, **Records**: your best week (Monday to Sunday) and your longest streak.
 
+Click **Cases executed** or **Bugs found** to see what makes up the number for the chosen period:
+
+- **Bugs found** lists each bug with its Jira key (it links to Jira), title, severity, module and the run that found it. A bug that several runs found with the same Jira key is one row, and **Also in** names the other runs. Runs that counted more bugs than their report lists (a run logged by hand, for example) appear under **Counted without detail**, with how many bugs each one counted.
+- **Cases executed** lists the runs that recorded cases, newest first, with passed / failed / blocked. Runs with no cases recorded are counted in a line at the end. The steps in a QA report are not used here, because one case can have several steps.
+
+Both lists add up to the number on the card, and **Report** opens the run's QA report on top of the list.
+
 Runs in test mode (tagged **Test mode** in Runs) are rehearsals: no KPI, chart or highlighted suite counts them, and a line under the KPIs says how many of the period were left out.
 
 Below the KPIs:

@@ -1,5 +1,5 @@
 import { addDays, shortLabel, startOfDay, toYmd } from './dates.js';
-import { type Automation, type Lang, RESULTS, type Result, type TestRun } from './types.js';
+import { type Automation, type Lang, RESULTS, type ReportBug, type Result, type TestRun } from './types.js';
 
 /** Days back the dashboard covers; 0 = full history. */
 export type Period = 7 | 30 | 90 | 0;
@@ -87,6 +87,73 @@ export function summarize(runs: readonly TestRun[], bugKeys: BugKeysByRun = new 
     return { ...base, passRate: Math.round((runsPassed / runsDone) * 100), passRateBasis: 'runs', passNumerator: runsPassed, passDenominator: runsDone };
   }
   return { ...base, passRate: null, passRateBasis: 'none', passNumerator: 0, passDenominator: 0 };
+}
+
+/** A bug the dashboard counts in a period, as its report lists it. */
+export interface CountedBug {
+  bug: ReportBug;
+  /** The run that found it first in the period, and the report that lists it. */
+  run: TestRun;
+  automationId: string;
+  /** Later runs of the period whose reports list the same Jira key: it counts once. */
+  alsoIn: TestRun[];
+  /** Listed by the report but not counted, because the run's bug count was set lower than its list. */
+  uncounted: boolean;
+}
+
+/** What makes up the "Bugs found" number: the listed bugs, plus the bugs a run counts without a report listing them. */
+export interface BugBreakdown {
+  bugs: CountedBug[];
+  /** Runs whose count has more bugs than their reports list (a run logged by hand, for example). */
+  unlisted: Array<{ run: TestRun; count: number }>;
+  /** Always the same number as summarize(runs).bugs. */
+  total: number;
+}
+
+/**
+ * The bugs behind summarize's count, run by run in the same order and with the same rule: a Jira key
+ * already listed earlier counts once; the rest of each run's count is its own bugs, listed or not.
+ */
+export function bugBreakdown(runs: readonly TestRun[], automations: readonly Pick<Automation, 'id' | 'runId' | 'details'>[]): BugBreakdown {
+  const byKey = new Map<string, CountedBug>();
+  const bugs: CountedBug[] = [];
+  const unlisted: BugBreakdown['unlisted'] = [];
+  let total = 0;
+  for (const run of runs) {
+    const listed = automations
+      .filter((a) => a.runId === run.id)
+      .flatMap((a) => (a.details?.bugs ?? []).map((bug) => ({ bug, automationId: a.id })));
+    const fresh: Array<{ bug: ReportBug; automationId: string }> = [];
+    let repeated = 0;
+    for (const item of listed) {
+      const key = item.bug.key.trim().toUpperCase();
+      const first = key ? byKey.get(key) : undefined;
+      if (first) {
+        repeated++;
+        if (first.run !== run && !first.alsoIn.includes(run)) first.alsoIn.push(run);
+        continue;
+      }
+      fresh.push(item);
+      if (key) byKey.set(key, { ...item, run, alsoIn: [], uncounted: false });
+    }
+    const counted = Math.max(0, (run.bugs ?? 0) - repeated);
+    total += counted;
+    fresh.forEach((item, i) => {
+      const key = item.bug.key.trim().toUpperCase();
+      const entry = (key && byKey.get(key)) || { ...item, run, alsoIn: [], uncounted: false };
+      entry.uncounted = i >= counted;
+      bugs.push(entry);
+    });
+    if (counted > fresh.length) unlisted.push({ run, count: counted - fresh.length });
+  }
+  return { bugs, unlisted, total };
+}
+
+/** What makes up the "Cases executed" number: the runs that recorded cases, newest first. */
+export function caseBreakdown(runs: readonly TestRun[]): { runs: TestRun[]; total: number; withoutCases: number } {
+  const cases = (r: TestRun): number => (r.passed ?? 0) + (r.failed ?? 0) + (r.blocked ?? 0);
+  const withCases = sortRuns(runs.filter((r) => cases(r) > 0));
+  return { runs: withCases, total: withCases.reduce((n, r) => n + cases(r), 0), withoutCases: runs.length - withCases.length };
 }
 
 export interface Bucket {

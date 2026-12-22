@@ -4,6 +4,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Click "Bugs found" or "Cases executed" on the dashboard to see what makes up the number.** **Bugs found** lists the period's bugs with their Jira key and link, title, severity, module and the run that found them. A bug that several runs found with the same Jira key is one row that names every run. Runs that counted bugs without a report listing them (logged by hand, for example) appear under **Counted without detail**. **Cases executed** lists the runs that recorded cases, with their passed/failed/blocked counts. Both lists add up to the number on the card, leave out runs in test mode, and open each run's report.
+
 ## [1.40.0] - 2026-12-22
 
 ### Security

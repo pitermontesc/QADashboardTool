@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bugKeysByRun, buildBuckets, countByTicket, countByType, EMPTY_FILTERS, filterByPeriod, filterRuns, lastRunByType, sortRuns, summarize,
+  bugBreakdown, bugKeysByRun, buildBuckets, caseBreakdown, countByTicket, countByType, EMPTY_FILTERS, filterByPeriod, filterRuns, lastRunByType, sortRuns, summarize,
 } from '../src/shared/stats';
 import type { TestRun } from '../src/shared/types';
 
@@ -64,6 +64,59 @@ describe('summarize', () => {
   it('returns null without data', () => {
     expect(summarize([]).passRate).toBeNull();
     expect(summarize([run({ result: 'progress' })]).passRateBasis).toBe('none');
+  });
+});
+
+describe('what makes up the dashboard numbers', () => {
+  const bug = (key: string, title: string) => ({ title, severity: 'Major', key, link: key ? `https://x.atlassian.net/browse/${key}` : '', module: 'WO' });
+  const report = (id: string, runId: string | null, bugs: ReturnType<typeof bug>[]) =>
+    ({ id, runId, details: { build: '', modules: [], notes: '', jiraComment: null, bugs } });
+
+  it('lists the bugs behind "Bugs found", always as many as it counts', () => {
+    const qa = run({ date: '2026-11-15', env: 'QA', bugs: 2 });
+    const stg = run({ date: '2026-11-16', env: 'STG', bugs: 2 });
+    const manual = run({ date: '2026-11-17', bugs: 3 });
+    const lower = run({ date: '2026-11-17', bugs: 1 });
+    const reports = [
+      report('a1', qa.id, [bug('AVM-7144', 'Back keeps the last record'), bug('', 'Search label')]),
+      report('a2', stg.id, [bug(' avm-7144 ', 'Back keeps the last record'), bug('AVM-7145', 'Raw status')]),
+      // The run's count was set lower than its report's list.
+      report('a3', lower.id, [bug('AVM-8001', 'Kept'), bug('AVM-8002', 'Not counted')]),
+      report('a4', null, [bug('AVM-1', 'Run deleted')]),
+    ];
+    const runs = [qa, stg, manual, lower];
+    const b = bugBreakdown(runs, reports);
+    expect(b.total).toBe(summarize(runs, bugKeysByRun(reports)).bugs);
+    expect(b.total).toBe(7);
+    // A bug found on QA and again on STG is one row, which names both runs.
+    const shared = b.bugs.filter((x) => x.bug.key.trim().toUpperCase() === 'AVM-7144');
+    expect(shared).toHaveLength(1);
+    expect(shared[0]).toMatchObject({ run: qa, automationId: 'a1', alsoIn: [stg], uncounted: false });
+    expect(b.bugs.map((x) => x.bug.title)).toEqual(['Back keeps the last record', 'Search label', 'Raw status', 'Kept', 'Not counted']);
+    expect(b.bugs.filter((x) => x.uncounted).map((x) => x.bug.key)).toEqual(['AVM-8002']);
+    // A run logged by hand counts its bugs without a report listing them.
+    expect(b.unlisted).toEqual([{ run: manual, count: 3 }]);
+    // Listed and counted, plus counted without a list, is the number on the card.
+    expect(b.bugs.filter((x) => !x.uncounted).length + b.unlisted.reduce((n, u) => n + u.count, 0)).toBe(b.total);
+  });
+
+  it('matches the count in any order of the runs, and with no reports', () => {
+    const r1 = run({ bugs: 2 });
+    const r2 = run({ bugs: 1 });
+    const reports = [report('a1', r1.id, [bug('AVM-9', 'Same'), bug('AVM-9', 'Same')]), report('a2', r2.id, [bug('AVM-9', 'Same')])];
+    for (const runs of [[r1, r2], [r2, r1]]) {
+      expect(bugBreakdown(runs, reports).total).toBe(summarize(runs, bugKeysByRun(reports)).bugs);
+    }
+    expect(bugBreakdown([r1, r2], [])).toEqual({ bugs: [], unlisted: [{ run: r1, count: 2 }, { run: r2, count: 1 }], total: 3 });
+  });
+
+  it('lists the runs behind "Cases executed", newest first, adding up to the same number', () => {
+    const old = run({ date: '2026-11-10', passed: 5, failed: 1, blocked: 0 });
+    const none = run({ date: '2026-11-16' });
+    const recent = run({ date: '2026-11-17', passed: 10, failed: null, blocked: 2 });
+    const c = caseBreakdown([old, none, recent]);
+    expect(c).toEqual({ runs: [recent, old], total: 18, withoutCases: 1 });
+    expect(c.total).toBe(summarize([old, none, recent]).cases);
   });
 });
 
