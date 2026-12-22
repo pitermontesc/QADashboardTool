@@ -4,14 +4,18 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.41.0] - 2026-12-22
+
 ### Added
 - **Click "Bugs found" or "Cases executed" on the dashboard to see what makes up the number.** **Bugs found** lists the period's bugs with their Jira key and link, title, severity, module and the run that found them. A bug that several runs found with the same Jira key is one row that names every run. Runs that counted bugs without a report listing them (logged by hand, for example) appear under **Counted without detail**. **Cases executed** lists the runs that recorded cases, with their passed/failed/blocked counts. Both lists add up to the number on the card, leave out runs in test mode, and open each run's report.
 - **The Team tab opens the same lists.** Click the team's **Cases executed** or **Bugs found** to see everyone's runs and bugs, with who logged or found each one, or click the cases or bugs number in a person's row to see only theirs. A bug two people found with the same Jira key is one row, and a teammate's report opens read only.
 
-## [1.40.0] - 2026-12-22
-
 ### Security
 - **A saved site password is only used with the address it was saved for.** If a site's URL is changed in Settings to another address (another domain, port, or `http` instead of `https`), the app no longer sends the saved password there: it does not sign in on its own, **Try** is off, and the sign-in card says the URL changed until the password is typed again. Changing only the username does not carry the password over to the new address. Passwords saved before this version are tied to their site's current URL when the app starts.
+
+## [1.40.0] - 2026-12-22
+
+Not released: GitHub never started the build of its installers. Its change is in 1.41.0, under **Security**.
 
 ## [1.39.0] - 2026-12-21
 
