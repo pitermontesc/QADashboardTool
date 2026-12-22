@@ -16,7 +16,9 @@ concurrency:
 
 jobs:
   release:
-    runs-on: macos-latest
+    # An Intel Mac, not macos-latest (Apple Silicon): v1.40.0 waited four times for an Apple Silicon
+    # runner GitHub never gave it. electron-builder builds both installers from either kind.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
