@@ -196,6 +196,7 @@ Without access the folder stays empty and the app works the same: it neither bui
 | GET / PUT / DELETE | `/api/team` | The team view (`{folder, name, ownFile, writtenAt, readAt, error, members, problems}`, this Mac first); PUT `{folder, name}` joins or changes the shared folder (created if its parent exists); DELETE leaves it, taking this app's file out |
 | GET | `/api/team/folders` | Synced folders found on this Mac (Google Drive, OneDrive, Dropbox, Box, iCloud), to suggest where the team folder goes |
 | GET | `/api/jira/myself` | The Jira user of the saved token: `{name, accountId}` |
+| GET | `/api/jira/assignee/:key` | Who a Jira issue is assigned to now, for a bug's Slack notice: `{assignee: {name, accountId} \| null}` |
 | GET | `/api/jira/users` | Active Jira people whose name or email matches `?query=` (2+ characters): `[{name, accountId}]` |
 | PUT | `/api/jira/config` | Saves the Jira connection |
 | POST | `/api/jira/refresh` | Reloads the tickets from Jira |

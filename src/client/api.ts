@@ -92,5 +92,6 @@ export const api = {
   saveProfile: (profile: { tester: QaTester; tcExecutor: QaPerson | null }) =>
     request<{ profile: QaProfile; setup: SetupState | null }>('PUT', '/api/profile', profile),
   jiraMyself: () => request<QaPerson>('GET', '/api/jira/myself'),
+  jiraAssignee: (key: string) => request<{ assignee: QaPerson | null }>('GET', `/api/jira/assignee/${encodeURIComponent(key)}`),
   searchJiraUsers: (query: string) => request<QaPerson[]>('GET', `/api/jira/users?query=${encodeURIComponent(query)}`),
 };

@@ -942,6 +942,12 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     res.json(await searchJiraUsers(store.getJiraCredentials(), query, options.fetchImpl));
   });
 
+  /** Who a Jira issue is assigned to now (null: nobody), for the Slack line of a bug in a report. */
+  api.get('/jira/assignee/:key', async (req, res) => {
+    const key = z.string().regex(/^[A-Z][A-Z0-9]+-\d+$/, 'not a Jira key').parse(req.params.key);
+    res.json({ assignee: await fetchAssignee(store.getJiraCredentials(), key, options.fetchImpl) });
+  });
+
   api.put('/jira/config', (req, res) => {
     store.saveJiraConfig(jiraConfigSchema.parse(req.body));
     res.json(store.getJiraState());

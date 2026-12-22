@@ -7,6 +7,8 @@ import { useModalDialog } from './ui';
 import { useLang, useText } from '../i18n';
 import { dateTime, shortLabel } from '../../shared/dates';
 import { previousSmoke, smokeChanges, type ModuleState, type SmokeChanges } from '../../shared/smokeChanges';
+import { esc, safeUrl } from '../../shared/workReport';
+import { copyRich } from '../clipboard';
 
 interface ReportDialogProps {
   automation: Automation;
@@ -84,6 +86,11 @@ const TEXT = {
     linkPh: 'Vacío: se arma con la clave y tu sitio de Jira', addBug: 'Agregar bug', cancel: 'Cancelar', save: 'Guardar bugs', saving: 'Guardando…',
     removeBug: (n: number) => `Quitar el bug ${n}`, needsTitle: 'Cada bug necesita un título.',
     alsoIn: (where: string) => `También en ${where}: cuenta una sola vez en el dashboard`,
+    copySlack: 'Copiar aviso para Slack', copySlackOf: (key: string) => `Copiar el aviso de ${key} para Slack`,
+    foundOn: 'bug encontrado en', unassigned: 'Sin asignar',
+    slackCopied: 'Aviso copiado: pégalo en Slack',
+    slackNoAssignee: 'Aviso copiado sin el asignado: no se pudo leer de Jira',
+    slackFailed: 'No se pudo copiar al portapapeles',
   },
   en: {
     status: { passed: 'Passed', failed: 'Failed', blocked: 'Blocked', skipped: 'Not tested' } as Record<StepStatus, string>,
@@ -137,6 +144,11 @@ const TEXT = {
     linkPh: 'Empty: built from the key and your Jira site', addBug: 'Add bug', cancel: 'Cancel', save: 'Save bugs', saving: 'Saving…',
     removeBug: (n: number) => `Remove bug ${n}`, needsTitle: 'Each bug needs a title.',
     alsoIn: (where: string) => `Also in ${where}: counted once on the dashboard`,
+    copySlack: 'Copy Slack notice', copySlackOf: (key: string) => `Copy the Slack notice for ${key}`,
+    foundOn: 'bug found on', unassigned: 'Unassigned',
+    slackCopied: 'Notice copied: paste it in Slack',
+    slackNoAssignee: 'Notice copied without the assignee: it could not be read from Jira',
+    slackFailed: 'Could not copy to the clipboard',
   },
 };
 type Text = typeof TEXT.es;
@@ -382,6 +394,31 @@ function BugsBlock({ automation, automations, bugs, count, t, onUpdate, onError,
       : '';
   const [draft, setDraft] = useState<ReportBugEdit[] | null>(null);
   const [saving, setSaving] = useState(false);
+  /** The bug whose Slack notice is being copied or was just copied, and how it went. */
+  const [slack, setSlack] = useState<{ index: number; note: string } | null>(null);
+  // Where it was found: the ticket for the orchestrator, the run ("Smoke QA") otherwise.
+  const foundOn = automation.kind === 'orchestrator' ? automation.target : `${KIND_LABEL[lang][automation.kind]} ${automation.target}`;
+  /**
+   * Copies "[KEY] [title] [assignee] - bug found on [where]", the line the orchestrator sends by Slack
+   * for each bug it creates, with whoever Jira has it assigned to now and the key linked to the bug.
+   */
+  const copySlack = async (index: number, bug: ReportBug): Promise<void> => {
+    setSlack({ index, note: '' });
+    const key = bug.key.trim().toUpperCase();
+    let assignee: string | null;
+    try {
+      assignee = (await api.jiraAssignee(key)).assignee?.name ?? t.unassigned;
+    } catch {
+      assignee = null;
+    }
+    const parts = (keyPart: string, esc: (v: string) => string) =>
+      [keyPart, esc(bug.title.trim()), ...(assignee ? [esc(assignee)] : [])].map((p) => `[${p}]`).join(' ') + ` - ${t.foundOn} [${esc(foundOn)}]`;
+    const text = parts(key, (v) => v);
+    const link = safeUrl(bug.link.trim());
+    const html = parts(link ? `<a href="${esc(link)}">${esc(key)}</a>` : esc(key), esc);
+    const copied = await copyRich(text, html);
+    setSlack({ index, note: !copied ? t.slackFailed : assignee ? t.slackCopied : t.slackNoAssignee });
+  };
   const set = (index: number, patch: Partial<ReportBug>): void =>
     setDraft((d) => d && d.map((b, i) => (i === index ? { ...b, ...patch } : b)));
   const missingTitle = draft?.some((b) => !b.title.trim()) ?? false;
@@ -461,7 +498,15 @@ function BugsBlock({ automation, automations, bugs, count, t, onUpdate, onError,
                 </span>
                 {b.module && <span className="hint">{b.module}</span>}
                 {alsoIn(b.key) && <span className="hint rep-also">{t.alsoIn(alsoIn(b.key))}</span>}
+                {slack?.index === i && slack.note && <span className="hint" role="status">{slack.note}</span>}
               </div>
+              {/* A teammate's report (read only) has nothing to do but read: the notice is theirs to send. */}
+              {b.key.trim() && !readOnly && (
+                <button type="button" className="icon-btn" aria-label={t.copySlackOf(b.key.trim())} title={t.copySlack}
+                  disabled={slack?.index === i && !slack.note} onClick={() => void copySlack(i, b)}>
+                  <Icon name="copy" size={14} />
+                </button>
+              )}
               {b.link && (
                 <a className="icon-btn" href={b.link} target="_blank" rel="noopener noreferrer" aria-label={b.key ? t.openBugOf(b.key) : t.openBug} title={t.openBug}>
                   <Icon name="external" size={14} />

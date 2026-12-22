@@ -110,6 +110,7 @@ const ES: ReadonlyArray<[RegExp, (...groups: string[]) => string]> = [
     () => 'Espera a que no haya ejecuciones en curso ni en cola (o detenlas) antes de reemplazar los datos',
   ],
   [/^not a Jira accountId$/, () => 'no es un accountId de Jira'],
+  [/^not a Jira key$/, () => 'no es una clave de Jira'],
   [/^not a Slack member ID$/, () => 'no es un ID de miembro de Slack'],
   [
     /^(\S+) is not linked to (\S+): the dashboard only changes/,

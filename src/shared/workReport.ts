@@ -330,11 +330,12 @@ export function workReportText(r: WorkReport, lang: Lang): string {
   return lines.join('\n');
 }
 
-const esc = (s: string): string =>
+/** Text safe to put in HTML. */
+export const esc = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 /** Only http(s) links become links; anything else is shown as text. */
-const safeUrl = (url: string): string | null => (/^https?:\/\/[^\s"'<>]+$/i.test(url) ? url : null);
+export const safeUrl = (url: string): string | null => (/^https?:\/\/[^\s"'<>]+$/i.test(url) ? url : null);
 
 const verdictClass = (v: Verdict): string =>
   v === 'GO' || v === 'PASSED' ? 'ok' : v === 'GO W/C' || v === 'PASSED W/F' ? 'warn' : 'bad';

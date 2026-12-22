@@ -4,6 +4,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Copy a bug's Slack notice from its report.** Each bug with a Jira key in a report has a copy button that copies the line the orchestrator sends by Slack for a bug it creates: `[AVM-7049] [title] [assignee] - bug found on [ticket]`, with whoever Jira has it assigned to now and the key linked to the bug when pasted in Slack. Runs the app launches cannot send it themselves, since they cannot write in Slack or Jira. If Jira cannot be read, the line is copied without the assignee and the app says so.
+
 ## [1.42.0] - 2026-12-22
 
 ### Added
