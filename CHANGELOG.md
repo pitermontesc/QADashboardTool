@@ -4,6 +4,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.40.0] - 2026-12-22
+
 ### Security
 - **A saved site password is only used with the address it was saved for.** If a site's URL is changed in Settings to another address (another domain, port, or `http` instead of `https`), the app no longer sends the saved password there: it does not sign in on its own, **Try** is off, and the sign-in card says the URL changed until the password is typed again. Changing only the username does not carry the password over to the new address. Passwords saved before this version are tied to their site's current URL when the app starts.
 
