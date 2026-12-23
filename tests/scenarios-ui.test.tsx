@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ScenariosView } from '../src/client/components/ScenariosView';
 import { LangProvider } from '../src/client/i18n';
+import { setPerfSite } from '../src/client/perfSite';
 import type { PerfCall, PerfState, Scenario, ScenarioInput, ScenariosState } from '../src/shared/types';
 import { startServer } from './helpers';
 
@@ -29,7 +30,10 @@ describe('Scenarios view (UI)', () => {
     await srv.call('POST', '/api/scenarios', input('Work Orders', 'Open a work order'));
     await srv.call('POST', '/api/scenarios', input('Parts', 'Search a part', { priority: 'high', coverage: 'scripted' }));
   });
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    setPerfSite('test');
+  });
   afterAll(() => srv.close());
 
   async function show() {
@@ -135,7 +139,7 @@ describe('Scenarios view (UI)', () => {
       expect([...(asked[0]!.body as { ids: string[] }).ids].sort()).toEqual(['broken', 'good', 'new']);
       fireEvent.click(screen.getByRole('button', { name: 'Check: Open a part' }));
       await waitFor(() => expect(asked).toHaveLength(2));
-      expect(asked[1]!.body).toEqual({ ids: ['broken'] });
+      expect(asked[1]!.body).toEqual({ ids: ['broken'], site: 'test' });
       // One that writes opens, so that it is confirmed there.
       fireEvent.click(screen.getByRole('button', { name: 'Check: Create a part' }));
       expect(screen.getByRole('button', { name: 'Check once with 1 user' })).toBeTruthy();
@@ -156,6 +160,23 @@ describe('Scenarios view (UI)', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Run it once' }));
       await waitFor(() => expect(asked).toHaveLength(1));
       expect(asked[0]).toMatchObject({ method: 'POST', path: '/api/scenario-checks', body: { ids: ['writes'], writes: true } });
+    });
+
+    it('checks on the site chosen, Test or Stage, and keeps the round\'s site while it runs (v1.44.0)', async () => {
+      const asked = showChecks(perf);
+      const sites = within(screen.getByRole('group', { name: 'Site for the checks' }));
+      expect(sites.getByRole('button', { name: 'Test' }).getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(sites.getByRole('button', { name: 'Stage' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Check: Open a part' }));
+      await waitFor(() => expect(asked).toHaveLength(1));
+      expect(asked[0]!.body).toEqual({ ids: ['broken'], site: 'stage' });
+      cleanup();
+      // The choice stays on this Mac; a round in progress shows its own site and cannot be switched.
+      showChecks({ ...perf, running: { scenarioId: 'good', startedAt: Date.now(), site: 'test' }, round: { startedAt: Date.now(), ids: ['good'], site: 'test' } });
+      const busy = within(screen.getByRole('group', { name: 'Site for the checks' }));
+      expect(busy.getByRole('button', { name: 'Test' }).getAttribute('aria-pressed')).toBe('true');
+      expect(busy.getByRole('button', { name: 'Stage' }).hasAttribute('disabled')).toBe(true);
+      expect(screen.getByText(/^on Test · /)).toBeTruthy();
     });
 
     it('shows how far the round is and stops all of it, or takes one out of the line', async () => {

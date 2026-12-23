@@ -49,7 +49,7 @@ describe('1-user check (UI)', () => {
     expect(screen.getByText(/It writes on the test environment: you confirm each time/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Check once with 1 user' }));
     expect(onCheck).not.toHaveBeenCalled();
-    const ask = screen.getByRole('alertdialog', { name: 'This check writes on the test environment' });
+    const ask = screen.getByRole('alertdialog', { name: 'This check writes on Test' });
     expect(ask.textContent).toContain('Test asset 000TEST');
     fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -60,7 +60,7 @@ describe('1-user check (UI)', () => {
     cleanup();
     show(idle, scenario({ kind: 'write' }), 'es');
     fireEvent.click(screen.getByRole('button', { name: 'Comprobar una vez con 1 usuario' }));
-    expect(screen.getByRole('alertdialog', { name: 'Esta comprobación escribe en el ambiente de prueba' })).toBeTruthy();
+    expect(screen.getByRole('alertdialog', { name: 'Esta comprobación escribe en Test' })).toBeTruthy();
   });
 
   it('shows failing calls first, then the slowest, and marks the slow ones', () => {

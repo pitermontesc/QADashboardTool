@@ -25,6 +25,7 @@ import { SettingsView } from './components/SettingsView';
 import { TeamView } from './components/TeamView';
 import { ScenariosView } from './components/ScenariosView';
 import { perfSummary, type PerfStatus } from '../shared/perf';
+import { perfSite } from './perfSite';
 import { reviewStatus, scenarioIn } from '../shared/scenarios';
 import { Icon, type IconName } from './components/icons';
 import { RavnLogo } from './components/RavnLogo';
@@ -74,6 +75,8 @@ const TEXT = {
     perfRound: 'Escenarios comprobados',
     perfRoundDone: (ok: number, slow: number, bad: number, not: number) => [`${ok} ${ok === 1 ? 'responde' : 'responden'} bien`, slow ? `${slow} ${slow === 1 ? 'lento' : 'lentos'}` : '', bad ? `${bad} con fallos` : '', not ? `${not} sin resultado` : ''].filter(Boolean).join(' · '),
     perfNotRun: 'no se pudo comprobar',
+    perfReport: 'reporte para dev listo',
+    perfReports: (n: number) => (n === 1 ? '1 reporte para dev' : `${n} reportes para dev`),
     updateBadge: (v: string) => `Versión ${v} disponible`, updateBadgeTitle: 'Ver cómo actualizar',
     resultSaved: 'Resultado guardado en el dashboard',
     newRun: 'Nuevo registro',
@@ -113,6 +116,8 @@ const TEXT = {
     perfRound: 'Scenarios checked',
     perfRoundDone: (ok: number, slow: number, bad: number, not: number) => [`${ok} ${ok === 1 ? 'answers' : 'answer'} well`, slow ? `${slow} slow` : '', bad ? `${bad} failing` : '', not ? `${not} without a result` : ''].filter(Boolean).join(' · '),
     perfNotRun: 'it could not be checked',
+    perfReport: 'report for dev ready',
+    perfReports: (n: number) => (n === 1 ? '1 report for dev' : `${n} reports for dev`),
     updateBadge: (v: string) => `Version ${v} available`, updateBadgeTitle: 'See how to update',
     resultSaved: 'Result saved to the dashboard',
     newRun: 'New run',
@@ -279,8 +284,15 @@ export function App() {
         openScenarios({ id });
       };
       if (single?.problem) announce(scenarioIn(single.scenario, current).scenario.title, TEXT[current].perfNotRun, show(single.scenario.id));
-      else if (single?.check) announce(scenarioIn(single.scenario, current).scenario.title, TEXT[current].perfDone(single.failing, single.slow, single.check.calls.length), show(single.scenario.id));
-      else if (results.length > 1) announce(TEXT[current].perfRound, TEXT[current].perfRoundDone(count('ok'), count('slow'), count('fail'), count('problem')), show());
+      else if (single?.check) {
+        const done = TEXT[current].perfDone(single.failing, single.slow, single.check.calls.length);
+        announce(scenarioIn(single.scenario, current).scenario.title, single.check.report ? `${done} · ${TEXT[current].perfReport}` : done, show(single.scenario.id));
+      }
+      else if (results.length > 1) {
+        const reports = results.filter((r) => r.check?.report && r.check.finishedAt >= round.startedAt).length;
+        const done = TEXT[current].perfRoundDone(count('ok'), count('slow'), count('fail'), count('problem'));
+        announce(TEXT[current].perfRound, reports ? `${done} · ${TEXT[current].perfReports(reports)}` : done, show());
+      }
     }
     for (const a of next.automations) {
       if (a.finishedAt !== null && before.get(a.id)?.finishedAt === null) {
@@ -417,7 +429,7 @@ export function App() {
   const patch = (changes: Partial<AppState>): void => update((s) => ({ ...s, ...changes }));
   const checkScenarios = async (ids: string[]): Promise<void> => {
     try {
-      const perf = await api.checkScenarios(ids);
+      const perf = await api.checkScenarios(ids, perfSite());
       patch({ perf });
     } catch (error) {
       fail(error);
@@ -822,6 +834,11 @@ export function App() {
             perf={state.perf}
             onChange={(scenarios) => setState((s) => (s ? { ...s, scenarios } : s))}
             onPerf={(perf) => patch({ perf })}
+            jira={{
+              project: /^([A-Z][A-Z0-9_]*)-\d+$/.exec(state.jira.tickets[0]?.key ?? '')?.[1] ?? 'AVM',
+              ticketBase: state.settings.ticketBase,
+              connected: state.jira.connection !== 'none',
+            }}
             onNotice={notify}
             onError={notifyError}
           />

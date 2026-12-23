@@ -4,6 +4,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Check on Test or Stage.** A **Test | Stage** switch next to **Check all** in **Scenarios** says where the 1-user checks run; the app remembers it on this Mac and the dashboard uses it too. A round runs on one site, and each result says where it ran. Stage uses its own test user (`performance/work-orders/users-stage.csv`) and data files (`*-stage.csv`), and has no baselines yet. Needs the `avm-perf` copy with `check.py --site`; checks on Test work with older copies.
+- **A report for dev when a check finds something.** A check with a failing call, a call over the limit or a call clearly slower than its baseline saves a report for the developers in `~/Library/Application Support/QA Dashboard/perf-reports/`, and the end notice says so. The scenario shows it in **Report for dev**: site, findings with HTTP codes and first answers, what the user does, every call, how to repeat it and notes. **Copy** copies it with its format for Jira or Slack; **Save** downloads the page.
+- **Report a check in Jira.** **Create Jira ticket** in the report opens the issue ready to edit (project, type Bug, summary and the report as description) and creates it only when you click **Create in Jira**, unassigned. The check keeps the key and shows its link; each check is reported once.
+
 ## [1.43.0] - 2026-12-22
 
 ### Added

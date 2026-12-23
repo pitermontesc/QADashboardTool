@@ -1,5 +1,6 @@
 import { perfProgress, perfSeconds, stopsRound } from '../../shared/perf';
 import { perfPlan } from '../../shared/scenarios';
+import { PERF_SITE_LABEL } from '../../shared/perfReport';
 import type { PerfState, Scenario } from '../../shared/types';
 import { useText } from '../i18n';
 import { useNow } from '../useNow';
@@ -9,6 +10,7 @@ const TEXT = {
   es: {
     one: (title: string) => `Comprobando: ${title}`,
     many: (n: number, total: number, title: string) => `Comprobando ${n} de ${total}: ${title}`,
+    on: (site: string) => `en ${site}`,
     left: (min: number) => (min < 1 ? 'Falta menos de un minuto' : `Faltan unos ${min} min`),
     meanwhile: 'Puedes seguir usando la app; te avisa al terminar.',
     stop: 'Detener', stopAll: 'Detener todo',
@@ -16,6 +18,7 @@ const TEXT = {
   en: {
     one: (title: string) => `Checking: ${title}`,
     many: (n: number, total: number, title: string) => `Checking ${n} of ${total}: ${title}`,
+    on: (site: string) => `on ${site}`,
     left: (min: number) => (min < 1 ? 'Less than a minute left' : `About ${min} min left`),
     meanwhile: 'You can keep using the app; it tells you when it ends.',
     stop: 'Stop', stopAll: 'Stop all',
@@ -30,7 +33,7 @@ export function PerfRound({ items, perf, onStopAll }: { items: readonly Scenario
   const progress = perfProgress(perf, (id) => perfSeconds(byId.has(id) ? perfPlan(byId.get(id)!) : null), now);
   if (!progress) {
     const blocked = Object.values(perf.problems).find(stopsRound);
-    return blocked ? <div className="card perf-round blocked"><PerfProblemNote code={blocked} /></div> : null;
+    return blocked ? <div className="card perf-round blocked"><PerfProblemNote code={blocked} site={perf.round?.site} /></div> : null;
   }
   const title = byId.get(perf.running!.scenarioId)?.title ?? '';
   const { position, total, fraction, secondsLeft } = progress;
@@ -39,7 +42,7 @@ export function PerfRound({ items, perf, onStopAll }: { items: readonly Scenario
       <span className="spinner" />
       <div className="perf-round-text">
         <b role="status">{total > 1 ? t.many(position, total, title) : t.one(title)}</b>
-        <span className="hint">{t.left(Math.round(secondsLeft / 60))}. {t.meanwhile}</span>
+        <span className="hint">{t.on(PERF_SITE_LABEL[perf.round?.site ?? 'test'])} · {t.left(Math.round(secondsLeft / 60))}. {t.meanwhile}</span>
       </div>
       <StopButton key={perf.round?.startedAt} label={total > 1 ? t.stopAll : t.stop} onStop={onStopAll} />
       <span className="perf-progress" aria-hidden><i style={{ width: `${fraction * 100}%` }} /></span>

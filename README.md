@@ -173,7 +173,8 @@ Without access the folder stays empty and the app works the same: it neither bui
 | PUT / DELETE | `/api/runs/:id` | Edits or deletes a run |
 | POST | `/api/scenarios` | Creates a critical scenario of the app under test (module, priority, steps, API calls, load, SLA, script coverage) |
 | PUT / DELETE | `/api/scenarios/:id` | Edits or deletes a scenario |
-| POST | `/api/scenario-checks` | `{ids}`: runs each scenario's JMeter script with 1 user, one after another (read scenarios with a script only), and answers at once; the results arrive in the state. A scenario already running or waiting is not added twice |
+| POST | `/api/scenario-checks` | `{ids, site?}`: runs each scenario's JMeter script with 1 user on `site` (`test`, the default, or `stage`), one after another (read scenarios with a script only), and answers at once; the results arrive in the state. A scenario already running or waiting is not added twice. While a round runs on one site, asking for the other answers 409. A check that finds something saves a report for developers in `perf-reports/`, next to the data file, and the check points to it (`report`) |
+| POST | `/api/scenario-checks/:id/jira` | `{project, issueType, summary, description}`: creates a Jira issue (unassigned) for that scenario's last check and saves its key on the check (`jira`). Once per check: 409 if it was already reported |
 | DELETE | `/api/scenario-checks/:id` | Stops the check of that scenario, or takes it out of the line; the rest go on |
 | DELETE | `/api/scenario-checks` | Stops the check in progress and empties the line |
 | PUT | `/api/scenario-modules` | Saves the modules the scenarios must cover (the coverage map) |

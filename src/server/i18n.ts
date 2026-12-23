@@ -112,6 +112,14 @@ const ES: ReadonlyArray<[RegExp, (...groups: string[]) => string]> = [
   [/^not a Jira accountId$/, () => 'no es un accountId de Jira'],
   [/^not a Jira key$/, () => 'no es una clave de Jira'],
   [/^not a Slack member ID$/, () => 'no es un ID de miembro de Slack'],
+  [/^not a Jira project key$/, () => 'no es una clave de proyecto de Jira'],
+  [/^The issue needs a summary$/, () => 'El issue necesita un título'],
+  [/^That scenario has no check to report$/, () => 'Ese escenario no tiene una comprobación que reportar'],
+  [/^This check was already reported in (\S+)$/, (key) => `Esta comprobación ya se reportó en ${key}`],
+  [
+    /^Checks on (Test|Stage) are in progress: wait for them, or stop them, to check on (Test|Stage)$/,
+    (now, next) => `Hay comprobaciones en curso en ${now}: espera a que terminen, o detenlas, para comprobar en ${next}`,
+  ],
   [
     /^(\S+) is not linked to (\S+): the dashboard only changes/,
     (key, ticket) => `${key} no está enlazado a ${ticket}: el dashboard solo cambia ${ticket}, los issues enlazados a él y los que crean sus pasos`,

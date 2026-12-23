@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import type { PerfCall, PerfProblem } from '../shared/types.js';
+import type { PerfCall, PerfProblem, PerfSite } from '../shared/types.js';
 
 /** The check script, inside the folder of the performance scripts (the private `avm-perf` repository). */
 const SCRIPT = path.join('tools', 'check.py');
@@ -13,16 +13,16 @@ const MAX_CHECK_MS = 8 * 60_000;
 /** An app opened from Finder does not get Homebrew's folders in its PATH. */
 const BIN_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
 
-/** What a check found: the calls of the plan, or why the plan was not checked. */
-export type PerfOutcome = { ok: boolean; calls: PerfCall[] } | { problem: PerfProblem };
+/** What a check found: the calls of the plan, where it ran and its results folder, or why the plan was not checked. */
+export type PerfOutcome = { ok: boolean; calls: PerfCall[]; where?: string; folder?: string } | { problem: PerfProblem };
 
 export interface PerfHandle {
   done: Promise<PerfOutcome>;
   stop: () => void;
 }
 
-/** Runs one plan with 1 user; `writes` lets a plan that writes do it once. Throws nothing: what goes wrong is in the outcome. */
-export type PerfChecker = (plan: string, writes?: boolean) => PerfHandle;
+/** Runs one plan with 1 user on a site; `writes` lets a plan that writes do it once. Throws nothing: what goes wrong is in the outcome. */
+export type PerfChecker = (plan: string, writes?: boolean, site?: PerfSite) => PerfHandle;
 
 /**
  * The folder with the performance scripts: `QA_DASH_PERF`, the `performance/` folder of the project this
@@ -42,11 +42,11 @@ export function findPerfFolder(from = path.dirname(fileURLToPath(import.meta.url
 
 const callSchema = z.object({
   name: z.string(), group: z.boolean(), times: z.number(), failed: z.number(), medianMs: z.number(), maxMs: z.number(),
-  referenceMs: z.number().nullable(), kb: z.number(), why: z.string(),
+  referenceMs: z.number().nullable(), kb: z.number(), why: z.string(), codes: z.array(z.string()).optional(),
 });
 const resultSchema = z.union([
   z.object({ error: z.string() }),
-  z.object({ ok: z.boolean(), plans: z.array(z.object({ name: z.string(), ok: z.boolean(), problem: z.string(), calls: z.array(callSchema) })) }),
+  z.object({ ok: z.boolean(), where: z.string().optional(), folder: z.string().optional(), plans: z.array(z.object({ name: z.string(), ok: z.boolean(), problem: z.string(), calls: z.array(callSchema) })) }),
 ]);
 
 /** Problems the script names itself; anything else counts as `failed`. */
@@ -66,25 +66,31 @@ export function readPerfResult(plan: string, stdout: string): PerfOutcome {
     const { error } = parsed.data;
     return { problem: SCRIPT_PROBLEMS.find((p) => p === error) ?? 'failed' };
   }
-  const { plans } = parsed.data;
+  const { plans, where, folder } = parsed.data;
   const result = plans.find((p) => p.name === plan);
   const signIn = plans.find((p) => p.name === 'login');
   if (!result) return { problem: signIn && !signIn.ok ? 'sign-in' : 'failed' };
   // Each plan signs in too, to get its token: those requests are not part of the scenario.
-  const calls = result.calls.filter((c) => !c.group && !c.name.startsWith('[login]')).map(({ group: _group, ...call }) => ({ ...call, why: call.why.slice(0, 500) }));
+  const calls = result.calls.filter((c) => !c.group && !c.name.startsWith('[login]')).map(({ group: _group, codes, ...call }) => ({
+    ...call,
+    why: call.why.slice(0, 500),
+    ...(codes ? { codes: codes.slice(0, 10).map((c) => c.slice(0, 10)) } : {}),
+  }));
   if (result.problem || calls.length === 0) return { problem: /no token/.test(result.problem) ? 'sign-in' : 'failed' };
-  return { ok: result.ok, calls };
+  return { ok: result.ok, calls, ...(where ? { where: where.slice(0, 200) } : {}), ...(folder ? { folder: folder.slice(0, 200) } : {}) };
 }
 
 /**
- * Runs `tools/check.py <plan> --json`: 1 user for a minute. With `writes`, `--writes` too: the plan writes on test,
- * once. The script refuses a plan that writes without it, and one the team has not agreed to.
+ * Runs `tools/check.py <plan> --json --site <site>`: 1 user for a minute. With `writes`, `--writes` too: the plan
+ * writes on that site, once. The script refuses a plan that writes without it, and one the team has not agreed to.
  */
-export const runPerfCheck: PerfChecker = (plan, writes = false) => {
+export const runPerfCheck: PerfChecker = (plan, writes = false, site = 'test') => {
   const folder = findPerfFolder();
   if (!folder) return { done: Promise.resolve({ problem: 'no-folder' }), stop: () => undefined };
   // If the app closes, the script notices and ends by itself.
-  const child = spawn('python3', [SCRIPT, plan, '--json', ...(writes ? ['--writes'] : [])], {
+  // Test is the script's default, so a copy of performance/ older than --site still checks it. The site is one of two
+  // fixed words, never free text.
+  const child = spawn('python3', [SCRIPT, plan, '--json', ...(site === 'stage' ? ['--site', 'stage'] : []), ...(writes ? ['--writes'] : [])], {
     cwd: folder,
     stdio: ['ignore', 'pipe', 'ignore'],
     env: { ...process.env, PATH: [...BIN_DIRS, process.env.PATH ?? ''].join(path.delimiter), PYTHONIOENCODING: 'utf-8' },

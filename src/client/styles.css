@@ -781,6 +781,19 @@ dialog.wide{width:min(860px,96vw)}
 .perf-confirm p:first-child>.icon{color:var(--warn)}
 .perf-confirm .btn-row{margin-top:10px}
 .perf-problem .hint{margin-top:4px}
+.perf-report{margin-top:12px;padding:10px 12px;border-radius:var(--radius-sm);background:var(--bad-bg);font-size:13.5px}
+.perf-report-head{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.perf-report-head>.icon{color:var(--bad);margin-top:2px}
+.perf-report-head>div:not(.btn-row){flex:1;min-width:220px}
+.perf-report-head p{margin:0;max-width:90ch}
+.perf-report-head .hint{margin-top:2px;overflow-wrap:anywhere}
+.perf-reported{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+.perf-ticket{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.perf-ticket textarea{font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
+.perf-ticket>.hint{margin:10px 0 0}
+.perf-ticket .btn-row{margin-top:10px}
+.perf-ticket-error{margin:8px 0 0;color:var(--bad);font-weight:600}
+.perf-site{font-weight:600}
 .perf-command{display:flex;align-items:center;gap:8px;margin-top:8px!important}
 .perf-command code{padding:5px 10px;border-radius:6px;background:var(--panel);border:1px solid var(--line);font-size:12.5px;user-select:all}
 .perf .tablewrap{margin:14px 0 4px}

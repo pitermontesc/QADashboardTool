@@ -4,12 +4,15 @@ import { perfMinutes, perfSummary, type PerfStatus } from '../../shared/perf';
 import {
   SCENARIO_REVIEW_DAYS, coverageByModule, perfWrites, reviewStatus, scenarioIn, scenariosCsvRows, scenariosMarkdown, sortScenarios, PRIORITY_LABEL,
 } from '../../shared/scenarios';
-import { SCENARIO_PRIORITIES, type PerfState, type Scenario, type ScenarioInput, type ScenarioPriority, type ScenariosState } from '../../shared/types';
+import { PERF_SITES, SCENARIO_PRIORITIES, type PerfSite, type PerfState, type Scenario, type ScenarioInput, type ScenarioPriority, type ScenariosState } from '../../shared/types';
 import { api } from '../api';
+import { setPerfSite, usePerfSite } from '../perfSite';
+import { PERF_SITE_HOST, PERF_SITE_LABEL } from '../../shared/perfReport';
 import { csvCell, download } from '../exporters';
 import { useLang, useText } from '../i18n';
 import { useNow } from '../useNow';
 import { Icon } from './icons';
+import type { PerfJira } from './PerfCheckPanel';
 import { PerfRound } from './PerfRound';
 import { ScenarioForm, emptyScenario } from './ScenarioForm';
 import { STATUS_LOOK, ScenarioRow } from './ScenarioRow';
@@ -49,6 +52,7 @@ const TEXT = {
     group: { critical: 'Prioridad crítica', high: 'Prioridad alta', medium: 'Prioridad media' } satisfies Record<ScenarioPriority, string>,
     checkAll: (n: number) => `Comprobar ${n === 1 ? '1 escenario' : `los ${n}`}`, about: (min: number) => `~${min} min`,
     checkAllTitle: 'Uno tras otro, con 1 usuario. Solo lee: deja fuera los que escriben. Se puede detener.',
+    site: 'Sitio de las comprobaciones', siteBusy: (site: string) => `Las comprobaciones en curso son en ${site}: espera a que terminen, o detenlas, para cambiar de sitio.`,
     more: 'Más',
     newScenario: 'Nuevo escenario',
     editScenario: 'Editar escenario',
@@ -97,6 +101,7 @@ const TEXT = {
     group: { critical: 'Critical priority', high: 'High priority', medium: 'Medium priority' } satisfies Record<ScenarioPriority, string>,
     checkAll: (n: number) => (n === 1 ? 'Check 1 scenario' : `Check all ${n}`), about: (min: number) => `~${min} min`,
     checkAllTitle: 'One after another, with 1 user. It only reads: the ones that write are left out. You can stop it.',
+    site: 'Site for the checks', siteBusy: (site: string) => `The checks in progress are on ${site}: wait for them, or stop them, to change the site.`,
     more: 'More',
     newScenario: 'New scenario',
     editScenario: 'Edit scenario',
@@ -136,6 +141,8 @@ interface ScenariosViewProps {
   perf?: PerfState;
   onChange: (next: ScenariosState) => void;
   onPerf?: (next: PerfState) => void;
+  /** Where a check's findings can be reported in Jira. */
+  jira?: PerfJira;
   /** Scenario to open and bring into view at first (from a notice). */
   focusId?: string;
   /** Result to filter by at first (from the dashboard). */
@@ -145,10 +152,14 @@ interface ScenariosViewProps {
   onError: (message: string) => void;
 }
 
-export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, focusId, focusResult, onFocused, onNotice, onError }: ScenariosViewProps) {
+export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, jira, focusId, focusResult, onFocused, onNotice, onError }: ScenariosViewProps) {
   const lang = useLang();
   const t = useText(TEXT);
   const now = useNow();
+  const chosenSite = usePerfSite();
+  // While a round runs, everything in it runs on its site: that is the one shown.
+  const busy = Boolean(perf?.running || perf?.waiting.length);
+  const site: PerfSite = busy ? (perf?.round?.site ?? 'test') : chosenSite;
   const [query, setQuery] = useState('');
   const [priority, setPriority] = useState<ScenarioPriority | ''>('');
   const [result, setResult] = useState<PerfStatus | ''>(focusResult ?? '');
@@ -225,10 +236,15 @@ export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, 
   };
   const check = async (ids: string[], writes = false): Promise<void> => {
     try {
-      onPerf?.(await api.checkScenarios(ids, writes));
+      onPerf?.(await api.checkScenarios(ids, site, writes));
     } catch (error) {
       fail(error);
     }
+  };
+  const ticket = async (id: string, issue: Parameters<typeof api.createPerfTicket>[1]): Promise<string> => {
+    const { key, perf: next } = await api.createPerfTicket(id, issue);
+    onPerf?.(next);
+    return key;
   };
   const stopCheck = async (id?: string): Promise<void> => {
     try {
@@ -303,6 +319,15 @@ export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, 
         </Menu>
         <input ref={fileInput} type="file" accept="application/json,.json" aria-label={t.importJson} hidden onChange={(e) => void importFile(e)} />
         <button className="btn" onClick={() => setForm({ id: null, input: emptyScenario(module) })}><Icon name="plus" size={14} /> {t.newScenario}</button>
+        {perf && items.some((s) => status.get(s.id)?.plan) && (
+          <div className="seg" role="group" aria-label={t.site} title={busy ? t.siteBusy(PERF_SITE_LABEL[site]) : undefined}>
+            {PERF_SITES.map((x) => (
+              <button key={x} className={x === site ? 'on' : ''} aria-pressed={x === site} disabled={busy} title={PERF_SITE_HOST[x]} onClick={() => setPerfSite(x)}>
+                {PERF_SITE_LABEL[x]}
+              </button>
+            ))}
+          </div>
+        )}
         {checkable.length > 0 && (
           <button className="btn primary" title={t.checkAllTitle} onClick={() => void check(checkable.map((s) => s.id))}>
             <Icon name="gauge" size={14} /> {t.checkAll(checkable.length)} <span className="scn-about">{t.about(checkMinutes)}</span>
@@ -441,6 +466,9 @@ export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, 
                     onToggle={() => toggle(s.id)}
                     onCheck={() => void check([s.id], perfWrites(s))}
                     onStop={() => stopCheck(s.id)}
+                    site={site}
+                    jira={jira}
+                    onTicket={(issue) => ticket(s.id, issue)}
                     onEdit={() => setForm({ id: s.id, input: toInput(s) })}
                     onRemove={() => void remove(s)}
                   />

@@ -602,7 +602,13 @@ export interface PerfCall {
   kb: number;
   /** What the first failed answer said; empty if none failed. */
   why: string;
+  /** The HTTP codes it answered with ("200", "500"…), when the check says them (v1.44.0). */
+  codes?: string[];
 }
+
+/** Where a 1-user check runs: Test (test.alpinedatasolutions.com) or Stage (staging.alpinevm.com) (v1.44.0). */
+export type PerfSite = 'test' | 'stage';
+export const PERF_SITES: readonly PerfSite[] = ['test', 'stage'];
 
 /** The last 1-user check of a scenario (v1.35.0). */
 export interface PerfCheck {
@@ -612,14 +618,24 @@ export interface PerfCheck {
   finishedAt: number;
   ok: boolean;
   calls: PerfCall[];
+  /** Where it ran; checks from before v1.44.0 ran on test. */
+  site?: PerfSite;
+  /** The host the check says it ran against. */
+  where?: string;
+  /** Its JMeter results, inside performance/ (checks/2026-12-23-141600). */
+  folder?: string;
+  /** The report for developers the app saved because the check found something, as the user reads the path. */
+  report?: string;
+  /** The Jira issue created from this check to report it. */
+  jira?: { key: string; at: number };
 }
 
 export interface PerfState {
-  running: { scenarioId: string; startedAt: number } | null;
+  running: { scenarioId: string; startedAt: number; site?: PerfSite } | null;
   /** Scenarios waiting for their turn: they are checked one at a time. */
   waiting: string[];
   /** The current round, or the last one: every scenario in it, in order, without the stopped ones. */
-  round: { startedAt: number; ids: string[] } | null;
+  round: { startedAt: number; ids: string[]; site?: PerfSite } | null;
   /** Checks that could not run, by scenario id, until the next round. */
   problems: Record<string, PerfProblem>;
   /** By scenario id. */

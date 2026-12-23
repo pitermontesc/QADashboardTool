@@ -1,6 +1,6 @@
 import type {
   ActivityItem, AppState, AssistantReply, AssistantTurn, Automation, Backup, BackupList, JiraConfigInput, JiraState, Lang, QaPerson, QaProfile, QaTester, QueueItem, TeamView, ReportBugEdit, SetupState, Settings, TestRun, TestRunInput,
-  PerfState, Scenario, ScenarioInput, ScenariosState,
+  PerfSite, PerfState, Scenario, ScenarioInput, ScenariosState,
 } from '../shared/types';
 import type { ReportSpan, SavedReportList, WorkReportFile } from '../shared/workReport';
 import type { SiteLoginList, SiteLoginResult } from '../shared/siteLogin';
@@ -40,8 +40,12 @@ export const api = {
   createScenario: (input: ScenarioInput) => request<Scenario>('POST', '/api/scenarios', input),
   updateScenario: (id: string, input: ScenarioInput) => request<Scenario>('PUT', `/api/scenarios/${encodeURIComponent(id)}`, input),
   deleteScenario: (id: string) => request<void>('DELETE', `/api/scenarios/${encodeURIComponent(id)}`),
-  /** `writes`: the QA confirmed that the one scenario asked for may write on the test environment. */
-  checkScenarios: (ids: string[], writes = false) => request<PerfState>('POST', '/api/scenario-checks', writes ? { ids, writes: true } : { ids }),
+  /** `writes`: the QA confirmed that the one scenario asked for may write on the site. */
+  checkScenarios: (ids: string[], site: PerfSite, writes = false) =>
+    request<PerfState>('POST', '/api/scenario-checks', writes ? { ids, site, writes: true } : { ids, site }),
+  /** Reports a scenario's last check as a new Jira issue. */
+  createPerfTicket: (id: string, issue: { project: string; issueType: string; summary: string; description: string }) =>
+    request<{ key: string; perf: PerfState }>('POST', `/api/scenario-checks/${encodeURIComponent(id)}/jira`, issue),
   /** One scenario's check, or all of them. */
   stopScenarioChecks: (id?: string) => request<PerfState>('DELETE', `/api/scenario-checks${id ? `/${encodeURIComponent(id)}` : ''}`),
   saveScenarioModules: (modules: string[]) => request<ScenariosState>('PUT', '/api/scenario-modules', { modules }),

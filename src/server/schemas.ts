@@ -1,6 +1,6 @@
 import { parseJiraBoardUrl } from '../shared/jiraBoard.js';
 import { z } from 'zod';
-import { HTTP_METHODS, LANGUAGES, RESULTS, SCENARIO_COVERAGE, SCENARIO_PRIORITIES, STEP_STATUSES, THEMES, VERDICTS, type JiraStep } from '../shared/types.js';
+import { HTTP_METHODS, LANGUAGES, PERF_SITES, RESULTS, SCENARIO_COVERAGE, SCENARIO_PRIORITIES, STEP_STATUSES, THEMES, VERDICTS, type JiraStep } from '../shared/types.js';
 import { defaultQaConfig } from '../shared/orchestrator.js';
 import { DEFAULT_DAILY_GOAL } from '../shared/defaults.js';
 
@@ -100,7 +100,18 @@ export const scenarioTextSchema = z.object({
 
 export const scenarioModulesSchema = z.object({ modules: z.array(z.string().trim().max(80)).max(200) });
 /** `writes`: the QA confirmed that the one scenario asked for may write on the test environment. */
-export const scenarioChecksSchema = z.object({ ids: z.array(z.string().min(1).max(100)).min(1).max(200), writes: z.literal(true).optional() });
+export const scenarioChecksSchema = z.object({
+  ids: z.array(z.string().min(1).max(100)).min(1).max(200),
+  writes: z.literal(true).optional(),
+  site: z.enum(PERF_SITES).default('test'),
+});
+/** A Jira issue to report what a scenario's last check found. */
+export const perfTicketSchema = z.object({
+  project: z.string().trim().regex(/^[A-Z][A-Z0-9_]{0,19}$/, 'not a Jira project key'),
+  issueType: z.string().trim().min(1).max(60),
+  summary: z.string().trim().min(1, 'The issue needs a summary').max(255),
+  description: z.string().trim().max(30_000),
+});
 export const scenarioReviewSchema = z.object({ notes: text(2000) });
 export const scenarioImportSchema = z.object({
   items: z.array(scenarioInputSchema).max(1000),

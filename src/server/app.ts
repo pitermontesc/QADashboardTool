@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express, { type ErrorRequestHandler, type Express, type RequestHandler } from 'express';
@@ -7,9 +7,10 @@ import { HttpError } from './errors.js';
 import { translateError } from './i18n.js';
 import { addDays, toYmd } from '../shared/dates.js';
 import { LANGUAGES } from '../shared/types.js';
-import type { Automation, AutomationDetails, AutomationKind, JiraStep, Lang, PerfState, QueueItem, ReleaseInfo, Scenario, TeamMember, TeamState, TeamView, UpdateState } from '../shared/types.js';
-import { perfPlan, perfWrites, scenarioText, translationFits } from '../shared/scenarios.js';
-import { stopsRound } from '../shared/perf.js';
+import type { Automation, AutomationDetails, AutomationKind, JiraStep, Lang, PerfCheck, PerfSite, PerfState, QueueItem, ReleaseInfo, Scenario, TeamMember, TeamState, TeamView, UpdateState } from '../shared/types.js';
+import { perfPlan, perfWrites, scenarioIn, scenarioText, translationFits } from '../shared/scenarios.js';
+import { perfLimitMs, stopsRound } from '../shared/perf.js';
+import { PERF_SITE_LABEL, hasFindings, perfFindings, perfReport } from '../shared/perfReport.js';
 import { runPerfCheck, type PerfChecker, type PerfHandle } from './perfCheck.js';
 import { SKILL_KINDS, checkSkill, launchBlocker, probeSetup, profileFacts, readyFacts, setupState, skillOf, type SetupFacts, type SetupProbe, type SkillRename } from './setup.js';
 import { assignIssue, createIssue, fetchAssignee, fetchJiraMyself, fetchJiraTickets, fetchSprints, fetchTcsCreated, isLinkedTo, linkIssues, postJiraComment, searchJiraUsers, setDescription, transitionIssue } from './jira.js';
@@ -30,7 +31,7 @@ import { claimFor, teamClaims } from '../shared/claims.js';
 import { VERDICTS_BY_KIND, automationTitle, handOffTcItems, jiraInstruction, reportInstruction, runForAutomation, type JiraLaunch } from './automation.js';
 import {
   automationResultSchema, backupSchema, type AutomationResult, jiraConfigSchema, reportBugsEditSchema, reportTranslationSchema, runInputSchema, settingsSchema,
-  scenarioImportSchema, scenarioInputSchema, scenarioModulesSchema, scenarioChecksSchema, scenarioReviewSchema, scenarioTextSchema,
+  scenarioImportSchema, scenarioInputSchema, scenarioModulesSchema, scenarioChecksSchema, perfTicketSchema, scenarioReviewSchema, scenarioTextSchema,
 } from './schemas.js';
 import { REPORT_SPANS, buildWorkReport, isEmptyReport, periodFileName, periodName, reportPeriod, sprintPeriod, workReportHtml, workReportText, type ReportPeriod, type WorkReport } from '../shared/workReport.js';
 import { listSavedReports, saveFinishedReports, unsavedPeriods } from './workReports.js';
@@ -508,14 +509,14 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
 
   // ── 1-user check of a scenario's performance script ────────────────────────────────────────
   const checkPlan: PerfChecker = options.perfCheck ?? (options.launchClaude ? () => ({ done: Promise.resolve({ problem: 'no-folder' }), stop: () => undefined }) : runPerfCheck);
-  let perfRunning: { scenarioId: string; startedAt: number; handle: PerfHandle; stopped: boolean } | null = null;
+  let perfRunning: { scenarioId: string; startedAt: number; site: PerfSite; handle: PerfHandle; stopped: boolean } | null = null;
   let perfWaiting: string[] = [];
   /** Scenarios that write, waiting with the QA's OK. A scenario that became a write one while it waited has none, and does not run. */
   let perfConfirmed = new Set<string>();
   let perfRound: PerfState['round'] = null;
   let perfProblems: PerfState['problems'] = {};
   const perfState = (): PerfState => ({
-    running: perfRunning && { scenarioId: perfRunning.scenarioId, startedAt: perfRunning.startedAt },
+    running: perfRunning && { scenarioId: perfRunning.scenarioId, startedAt: perfRunning.startedAt, site: perfRunning.site },
     waiting: perfWaiting,
     round: perfRound,
     problems: perfProblems,
@@ -542,9 +543,10 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
       leaveRound([id]);
       return nextCheck();
     }
-    const run = { scenarioId: id, startedAt: Date.now(), handle: checkPlan(plan, writes), stopped: false };
+    const site: PerfSite = perfRound?.site ?? 'test';
+    const run = { scenarioId: id, startedAt: Date.now(), site, handle: checkPlan(plan, writes, site), stopped: false };
     perfRunning = run;
-    log.info('perf.start', { plan, waiting: perfWaiting.length });
+    log.info('perf.start', { plan, site, waiting: perfWaiting.length });
     void run.handle.done
       .catch(() => ({ problem: 'failed' as const }))
       .then((outcome) => {
@@ -560,11 +562,37 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
           if (stopsRound(outcome.problem)) leaveRound(perfWaiting);
           log.warn('perf.not-run', { plan, seconds, problem: outcome.problem });
         } else {
-          store.savePerfCheck(id, { plan, startedAt: run.startedAt, finishedAt, ok: outcome.ok, calls: outcome.calls });
-          log.info('perf.end', { plan, seconds, ok: outcome.ok, calls: outcome.calls.length, failing: outcome.calls.filter((c) => c.failed > 0).length });
+          const check: PerfCheck = {
+            plan, startedAt: run.startedAt, finishedAt, ok: outcome.ok, calls: outcome.calls, site,
+            ...(outcome.where ? { where: outcome.where } : {}),
+            ...(outcome.folder ? { folder: outcome.folder } : {}),
+          };
+          const report = scenario ? saveDevReport(scenario, check) : null;
+          store.savePerfCheck(id, report ? { ...check, report } : check);
+          log.info('perf.end', { plan, site, seconds, ok: outcome.ok, calls: outcome.calls.length, failing: outcome.calls.filter((c) => c.failed > 0).length, report: report !== null });
         }
         nextCheck();
       });
+  };
+  /**
+   * A check that found something (failing, over the limit or slower than its baseline) leaves its
+   * report for the developers in perf-reports/, next to the data file. It returns the path as the
+   * user reads it, or null when there is nothing to report or it could not be written.
+   */
+  const perfReportsDir = path.join(path.dirname(store.file), 'perf-reports');
+  const saveDevReport = (scenario: Scenario, check: PerfCheck): string | null => {
+    if (!hasFindings(perfFindings(check, perfLimitMs(scenario.sla)))) return null;
+    const l = lang();
+    const report = perfReport(scenarioIn(scenario, l).scenario, check, l);
+    try {
+      mkdirSync(perfReportsDir, { recursive: true });
+      const file = path.join(perfReportsDir, report.name);
+      writeFileSync(file, report.html);
+      return shown(file);
+    } catch (error) {
+      log.warn('perf.report-not-saved', { plan: check.plan, error: String(error) });
+      return null;
+    }
   };
   const leaveRound = (ids: readonly string[]): void => {
     perfWaiting = perfWaiting.filter((x) => !ids.includes(x));
@@ -585,12 +613,18 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     if (ids.some((id) => planOf(id) === null)) throw new HttpError(400, 'Only a scenario with its finished JMeter script in performance/ can be checked');
     const writing = ids.filter((id) => perfWrites(scenarioOf(id)!));
     if (writing.length > 0 && (ids.length > 1 || body.writes !== true)) throw new HttpError(400, 'A scenario that writes on the test environment is checked alone, and only once the QA confirms it');
+    // One site per round: the waiting ones run where the round runs.
+    const busy = perfRunning !== null || perfWaiting.length > 0;
+    const roundSite = perfRound?.site ?? 'test';
+    if (busy && roundSite !== body.site) {
+      throw new HttpError(409, `Checks on ${PERF_SITE_LABEL[roundSite]} are in progress: wait for them, or stop them, to check on ${PERF_SITE_LABEL[body.site]}`);
+    }
     if (!perfRunning) {
-      perfRound = { startedAt: Date.now(), ids: [] };
+      perfRound = { startedAt: Date.now(), ids: [], site: body.site };
       perfProblems = {};
     }
     const added = ids.filter((id) => !perfWaiting.includes(id) && (perfRunning?.scenarioId !== id || perfRunning.stopped));
-    perfRound = { startedAt: perfRound?.startedAt ?? Date.now(), ids: [...(perfRound?.ids ?? []).filter((id) => !added.includes(id)), ...added] };
+    perfRound = { startedAt: perfRound?.startedAt ?? Date.now(), ids: [...(perfRound?.ids ?? []).filter((id) => !added.includes(id)), ...added], site: body.site };
     perfProblems = Object.fromEntries(Object.entries(perfProblems).filter(([id]) => !added.includes(id)));
     perfWaiting = [...perfWaiting, ...added];
     for (const id of writing) if (added.includes(id)) perfConfirmed.add(id);
@@ -610,6 +644,27 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     leaveRound(perfWaiting);
     stopRunning();
     res.json(perfState());
+  });
+
+  /**
+   * Reports a scenario's last check in Jira: a new issue with the text the QA reviewed (by default,
+   * the report for developers). Once per check: a new check can be reported again.
+   */
+  api.post('/scenario-checks/:id/jira', async (req, res) => {
+    const id = String(req.params.id);
+    const body = perfTicketSchema.parse(req.body);
+    if (!scenarioOf(id)) throw new HttpError(404, 'That scenario no longer exists');
+    const check = store.getState().perf.checks[id];
+    if (!check) throw new HttpError(404, 'That scenario has no check to report');
+    if (check.jira) throw new HttpError(409, `This check was already reported in ${check.jira.key}`);
+    const creds = store.getJiraCredentials();
+    if (!creds.site || !creds.email || !creds.token) throw new HttpError(400, 'Connect Jira (site, email and API token) in Types & settings first');
+    const key = await createIssue(creds, { ...body, assignee: '', fields: {} }, options.fetchImpl);
+    // The check may have been replaced while Jira answered: the key goes with the check it reports.
+    const now = store.getState().perf.checks[id];
+    if (now && now.finishedAt === check.finishedAt) store.savePerfCheck(id, { ...now, jira: { key, at: Date.now() } });
+    log.info('perf.jira', { plan: check.plan, key });
+    res.status(201).json({ key, perf: perfState() });
   });
 
   api.put('/scenario-modules', (req, res) => {

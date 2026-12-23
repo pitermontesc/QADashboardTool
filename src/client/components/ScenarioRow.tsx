@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { dateTime, relativeTime } from '../../shared/dates';
 import { formatMs, perfSummary, type PerfStatus } from '../../shared/perf';
 import { COVERAGE_LABEL, KIND_LABEL } from '../../shared/scenarios';
-import type { PerfState, Scenario } from '../../shared/types';
+import type { PerfSite, PerfState, Scenario } from '../../shared/types';
 import { useLang, useText } from '../i18n';
 import { useNow } from '../useNow';
 import { Icon, type IconName } from './icons';
-import { PerfBar, PerfCheckPanel, StopButton } from './PerfCheckPanel';
+import { PerfBar, PerfCheckPanel, StopButton, type PerfIssue, type PerfJira } from './PerfCheckPanel';
 
 const TEXT = {
   es: {
@@ -55,12 +55,16 @@ interface ScenarioRowProps {
   onToggle: () => void;
   onCheck: () => void;
   onStop: () => Promise<void>;
+  /** Where the next check runs. */
+  site?: PerfSite;
+  jira?: PerfJira;
+  onTicket?: (issue: PerfIssue) => Promise<string>;
   onEdit: () => void;
   onRemove: () => void;
 }
 
 /** One scenario: how it answers at a glance, its check button, and the whole description when it is opened. */
-export function ScenarioRow({ scenario: s, perf, open, armed, onToggle, onCheck, onStop, onEdit, onRemove }: ScenarioRowProps) {
+export function ScenarioRow({ scenario: s, perf, open, armed, onToggle, onCheck, onStop, site = 'test', jira, onTicket, onEdit, onRemove }: ScenarioRowProps) {
   const lang = useLang();
   const t = useText(TEXT);
   const now = useNow();
@@ -111,7 +115,7 @@ export function ScenarioRow({ scenario: s, perf, open, armed, onToggle, onCheck,
       {open && (
         <div className="scn-body">
           {perf && (plan ? (
-            <PerfCheckPanel scenario={s} perf={perf} onCheck={onCheck} onStop={onStop} />
+            <PerfCheckPanel scenario={s} perf={perf} site={site} jira={jira} onCheck={onCheck} onStop={onStop} onTicket={onTicket} />
           ) : (
             <p className="scn-why hint"><Icon name="gauge" size={14} /> {s.kind === 'write' && s.coverage !== 'scripted' ? t.whyWrites : s.coverage === 'scripted' ? t.whyElsewhere : t.whyNoScript}</p>
           ))}
