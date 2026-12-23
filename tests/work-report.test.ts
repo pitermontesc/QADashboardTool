@@ -393,7 +393,8 @@ describe('Work report by sprint, from Jira', () => {
     expect(await started(1, board(1), name(1))).toContain(name(1));
     expect(await started(1, board(1, 500), name(1))).not.toContain(name(1));
     expect(await started(6, board(6, 500), name(6))).toContain(name(6));
-  });
+    // Three servers, one after another, each allowed up to 12 s by `started`: the default 5 s ran out on a slow CI runner.
+  }, 40_000);
 
   it('a copy that must wait is not written, and is written later', () => {
     const folder = path.join(mkdtempSync(path.join(tmpdir(), 'qa-rep-')), 'reports');
