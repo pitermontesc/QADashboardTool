@@ -8,7 +8,7 @@ import { AppLog, appLog } from './log.js';
 import { savedWarning } from './schemas.js';
 import { parseJiraBoardUrl } from '../shared/jiraBoard.js';
 import {
-  LANGUAGES, type AppState, type Automation, type Backup, type BackupInfo, type JiraConnection, type JiraState, type JiraStep, type JiraTicket, type Lang,
+  LANGUAGES, type AppState, type Automation, type AutomationDetails, type PreparedBug, type Verdict, type Backup, type BackupInfo, type JiraConnection, type JiraState, type JiraStep, type JiraTicket, type Lang,
   type QueueBatchDone, type QueueItem, type QueueState, type ReportBug, type ReportBugEdit, type ReportTranslation, type Settings, type TestRun, type TestRunInput,
   type PerfCheck, type Scenario, type ScenarioInput, type ScenarioText, type ScenariosState,
 } from '../shared/types.js';
@@ -47,6 +47,11 @@ interface StoreData {
   scenarios: ScenariosState;
   /** The last 1-user check of each scenario's performance script, by scenario id (v1.35.0). */
   perfChecks: Record<string, PerfCheck>;
+  /**
+   * Slack Incoming Webhook for the one-line bug notices (v1.44.0). A secret like the Jira token: kept
+   * here, not in the settings, so it never reaches the UI, an export or the team folder.
+   */
+  slack: { webhook: string };
 }
 
 /** v1.28.1: "On QA" in the saved JQL becomes "On Develop" (v1.28.0 renamed it only in the sites). */
@@ -78,6 +83,7 @@ const emptyData = (): StoreData => ({
   team: { folder: '', name: '', memberId: randomUUID() },
   scenarios: { items: [], modules: [], reviews: [] },
   perfChecks: {},
+  slack: { webhook: '' },
 });
 
 /** Same module and title (ignoring case and spaces): the same scenario, for an import that merges. */
@@ -138,6 +144,7 @@ export class Store {
     this.data = this.load();
     this.renameStatusInJql();
     this.log.hide(this.data.jira.token);
+    this.log.hide(this.data.slack.webhook);
     this.reclassifyCaveats();
     // Data from earlier versions may have app texts in the other language.
     this.localizeAll();
@@ -216,6 +223,8 @@ export class Store {
               jiraComment: a.details.jiraComment
                 ? { ...a.details.jiraComment, dismissed: a.details.jiraComment.dismissed ?? false, steps: a.details.jiraComment.steps ?? [], skippedSteps: a.details.jiraComment.skippedSteps ?? [] }
                 : null,
+              // Before v1.44.0 there were no prepared bugs.
+              preparedBugs: a.details.preparedBugs ?? [],
             }
           : null,
         pid: a.pid ?? null,
@@ -239,8 +248,11 @@ export class Store {
         site: a.site ?? '',
         ticketType: a.ticketType ?? '',
         queued: a.queued ?? null,
+        // Before v1.44.0 the tester gave no approvals in the dashboard.
+        approvals: a.approvals ?? null,
       })),
       runs: withTestMode(saved.runs ?? [], saved.automations ?? []),
+      slack: { ...base.slack, ...saved.slack },
       // Before v1.22.0 there was no team folder; the app's team id is made once and kept.
       team: { ...base.team, ...saved.team },
       // Before v1.14.0 runs had no report key.
@@ -249,7 +261,7 @@ export class Store {
       queue: {
         ...base.queue,
         ...saved.queue,
-        items: (saved.queue?.items ?? []).map((q) => ({ ...q, batch: q.batch ?? q.id, retries: q.retries ?? 0, fullCoverage: q.fullCoverage ?? false })),
+        items: (saved.queue?.items ?? []).map((q) => ({ ...q, batch: q.batch ?? q.id, retries: q.retries ?? 0, fullCoverage: q.fullCoverage ?? false, approvals: q.approvals ?? null })),
         finished: saved.queue?.finished ?? [],
       },
     };
@@ -367,7 +379,26 @@ export class Store {
       team: { folder: this.data.team.folder, name: this.data.team.name, ownFile: '', writtenAt: null, readAt: null, error: null, claims: [] },
       scenarios: this.data.scenarios,
       perf: { running: null, waiting: [], round: null, problems: {}, checks: this.data.perfChecks },
+      slack: this.getSlackState(),
     };
+  }
+
+  /** Whether a Slack webhook is saved, and its last characters: never the URL. */
+  getSlackState(): AppState['slack'] {
+    const { webhook } = this.data.slack;
+    return { configured: webhook !== '', hint: webhook ? `…${webhook.slice(-4)}` : '' };
+  }
+
+  getSlackWebhook(): string {
+    return this.data.slack.webhook;
+  }
+
+  /** Saves the Slack webhook, or removes it with an empty one. */
+  saveSlackWebhook(webhook: string): AppState['slack'] {
+    this.data.slack = { webhook };
+    this.log.hide(webhook);
+    this.persist();
+    return this.getSlackState();
   }
 
   createScenario(input: ScenarioInput): Scenario {
@@ -490,11 +521,11 @@ export class Store {
    * Also creates its "In progress" test run, so the run shows up in Runs as soon as it is launched.
    */
   startAutomation(
-    input: Pick<Automation, 'kind' | 'target' | 'env' | 'title' | 'site'> & { dryRun?: boolean; fullCoverage?: boolean; ticketType?: string; queued?: Automation['queued'] },
+    input: Pick<Automation, 'kind' | 'target' | 'env' | 'title' | 'site'> & { dryRun?: boolean; fullCoverage?: boolean; ticketType?: string; queued?: Automation['queued']; approvals?: Automation['approvals'] },
     runFor: (a: Automation) => TestRunInput,
   ): Automation {
     const automation: Automation = {
-      ...input, dryRun: input.dryRun ?? false, fullCoverage: input.fullCoverage ?? false, ticketType: input.ticketType ?? '', queued: input.queued ?? null, id: randomUUID(), startedAt: Date.now(), finishedAt: null, verdict: null, summary: '', link: '', details: null, runId: null, pid: null, logFile: '',
+      ...input, dryRun: input.dryRun ?? false, fullCoverage: input.fullCoverage ?? false, ticketType: input.ticketType ?? '', queued: input.queued ?? null, approvals: input.approvals ?? null, id: randomUUID(), startedAt: Date.now(), finishedAt: null, verdict: null, summary: '', link: '', details: null, runId: null, pid: null, logFile: '',
       lang: this.data.settings.language, translations: {},
     };
     const run: TestRun = { ...runFor(automation), id: randomUUID(), createdAt: automation.startedAt };
@@ -526,6 +557,14 @@ export class Store {
     const automation = this.getAutomation(id);
     if (!automation) return;
     Object.assign(automation, { pid, logFile });
+    this.persist();
+  }
+
+  /** The approvals of a run with the developer the app resolved at launch. */
+  setAutomationApprovals(id: string, approvals: Automation['approvals']): void {
+    const automation = this.getAutomation(id);
+    if (!automation) return;
+    automation.approvals = approvals;
     this.persist();
   }
 
@@ -643,7 +682,7 @@ export class Store {
   updateReportBugs(id: string, lang: Lang, edits: ReportBugEdit[]): Automation | null {
     const automation = this.getAutomation(id);
     if (!automation) return null;
-    const original = automation.details ?? { build: '', modules: [], bugs: [], notes: '', jiraComment: null };
+    const original = automation.details ?? { build: '', modules: [], bugs: [], notes: '', jiraComment: null, preparedBugs: [] };
     const translated = lang === automation.lang ? null : automation.translations[lang]?.details?.bugs;
     const shown = translated ?? original.bugs;
     // A key without a link points to the bug in Jira; if the key changed, so does a link that pointed to the old one.
@@ -695,6 +734,31 @@ export class Store {
   }
 
   /** Marks a run's Jira comment as posted (with the text that was posted). */
+  /**
+   * The verdict the tester confirmed before publishing: the run, its QA comment (text and steps, as the
+   * caller worked them out) and its test run (result, and the title and notes the app wrote).
+   */
+  reviseVerdict(id: string, verdict: Verdict, details: AutomationDetails, runInput: (run: TestRun) => TestRunInput): Automation | null {
+    const automation = this.getAutomation(id);
+    if (!automation) return null;
+    automation.verdict = verdict;
+    automation.details = details;
+    const run = this.data.runs.find((r) => r.id === automation.runId);
+    if (run) Object.assign(run, runInput(run));
+    this.persist();
+    return automation;
+  }
+
+  /** Changes one prepared bug (the tester's edits, the key Jira gave it, how a step went). */
+  savePreparedBug(id: string, index: number, change: (bug: PreparedBug) => PreparedBug): Automation | null {
+    const automation = this.getAutomation(id);
+    const bug = automation?.details?.preparedBugs?.[index];
+    if (!automation || !bug) return null;
+    automation.details = { ...automation.details!, preparedBugs: automation.details!.preparedBugs!.map((b, i) => (i === index ? change(b) : b)) };
+    this.persist();
+    return automation;
+  }
+
   saveJiraCommentPosted(id: string, body: string, url: string): Automation | null {
     const automation = this.getAutomation(id);
     const comment = automation?.details?.jiraComment;
@@ -750,10 +814,10 @@ export class Store {
   }
 
   /** Adds runs to the end of the queue, in the order given. */
-  enqueue(items: Array<Pick<QueueItem, 'kind' | 'target' | 'site' | 'dryRun'> & Partial<Pick<QueueItem, 'fullCoverage' | 'batch' | 'retries'>>>): QueueItem[] {
+  enqueue(items: Array<Pick<QueueItem, 'kind' | 'target' | 'site' | 'dryRun'> & Partial<Pick<QueueItem, 'fullCoverage' | 'batch' | 'retries' | 'approvals'>>>): QueueItem[] {
     // Runs queued in one call are one batch (one summary when all are done).
     const batch = items.find((i) => i.batch)?.batch ?? randomUUID();
-    const added = items.map((item) => ({ ...item, fullCoverage: item.fullCoverage ?? false, batch: item.batch ?? batch, retries: item.retries ?? 0, id: randomUUID(), addedAt: Date.now() }));
+    const added = items.map((item) => ({ ...item, fullCoverage: item.fullCoverage ?? false, approvals: item.approvals ?? null, batch: item.batch ?? batch, retries: item.retries ?? 0, id: randomUUID(), addedAt: Date.now() }));
     this.data.queue.items = [...this.data.queue.items, ...added];
     this.persist();
     return added;

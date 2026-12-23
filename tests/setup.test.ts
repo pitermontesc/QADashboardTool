@@ -117,7 +117,7 @@ describe('Setup check in the app', () => {
   it('shows a ready Mac, with what it found', async () => {
     const s = await setup();
     expect(s.ready).toBe(true);
-    expect(statuses(s)).toEqual({ claude: 'ok', login: 'ok', skills: 'ok', chrome: 'ok', profile: 'ok', jira: 'ok', jmeter: 'ok' });
+    expect(statuses(s)).toEqual({ claude: 'ok', login: 'ok', skills: 'ok', plugin: 'ok', chrome: 'ok', profile: 'ok', jira: 'ok', jmeter: 'ok' });
     expect(s.checks.find((c) => c.id === 'jira')!.detail).toBe('example.atlassian.net');
     expect(s.checks.filter((c) => c.required).map((c) => c.id)).toEqual(['claude', 'login', 'skills']);
     expect(s.checks.find((c) => c.id === 'claude')!.detail).toBe('simulated');

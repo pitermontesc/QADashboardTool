@@ -282,6 +282,7 @@ input:disabled{background:var(--panel-2);color:var(--muted)}
 .small-link:hover{text-decoration:underline}
 .callout{border-radius:8px;padding:8px 12px;font-size:13px;margin:0 0 10px}
 .callout.bad{background:var(--bad-bg);color:var(--bad)}
+.callout.warn{background:var(--warn-bg);color:var(--warn)}
 .pill.ok{background:var(--ok-bg);color:var(--ok)} .pill.bad{background:var(--bad-bg);color:var(--bad)}
 .setup-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;font-weight:500}
 .setup-banner>span{flex:1;min-width:200px}
@@ -876,3 +877,21 @@ dialog.kpi-detail{width:min(1040px,96vw)}
 .kpi-detail .notes{display:none}
 .kpi-detail td.acts{white-space:nowrap}
 .kpi-detail td.who{white-space:nowrap}
+
+/* Approvals before launch, people from Jira, prepared bugs (v1.44.0) */
+.person-picker{margin:12px 0 4px}
+.person-picker-row{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:13px}
+.person-picker-label{font-weight:600;color:var(--ink)}
+.approvals fieldset{border:1px solid var(--line);border-radius:8px;padding:6px 12px 10px;margin:12px 0 0}
+.approvals legend{font-size:12px;font-weight:600;padding:0 4px}
+.approvals label.check{margin:8px 0 2px;font-weight:400}
+.approvals .f{margin-top:6px}
+.approvals-old{margin-top:10px}
+.rep-review{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:6px 0 10px}
+.rep-review select{width:auto}
+.rep-wfbugs{display:grid;gap:10px}
+.rep-wfbug{border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.rep-wfbug-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rep-wfbug-head input[type=text]{flex:1;min-width:240px}
+.rep-wfbug pre{white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto;margin:6px 0 0}
+.rep-wfbug-steps{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px}

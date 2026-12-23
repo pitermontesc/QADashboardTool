@@ -1,7 +1,7 @@
 import { parseJiraBoardUrl } from '../shared/jiraBoard.js';
 import { z } from 'zod';
-import { HTTP_METHODS, LANGUAGES, PERF_SITES, RESULTS, SCENARIO_COVERAGE, SCENARIO_PRIORITIES, STEP_STATUSES, THEMES, VERDICTS, type JiraStep } from '../shared/types.js';
-import { defaultQaConfig } from '../shared/orchestrator.js';
+import { APPROVAL_DATA, BUG_STEPS, HTTP_METHODS, LANGUAGES, PERF_SITES, RESULTS, SCENARIO_COVERAGE, SCENARIO_PRIORITIES, STEP_STATUSES, THEMES, VERDICTS, type JiraStep } from '../shared/types.js';
+import { cleanApprovalText, defaultApprovals, defaultQaConfig } from '../shared/orchestrator.js';
 import { DEFAULT_DAILY_GOAL } from '../shared/defaults.js';
 
 const count = z.number().int().min(0).nullable().default(null);
@@ -170,6 +170,21 @@ const qaConfigSchema = z
   }, 'Two sites cannot use the same Jira status')
   .refine((qa) => qa.sites.some((s) => s.id === qa.regressionSiteId), 'The regression site must be one of the sites');
 
+/** Jira Cloud accountIds look like "712020:7439f202-…" or a 24-character hex id. */
+export const accountIdSchema = z.string().trim().regex(/^[A-Za-z0-9:_-]{6,128}$/, 'not a Jira accountId');
+export const personSchema = z.object({ name: z.string().trim().min(1).max(120), accountId: accountIdSchema });
+
+/** Free text that reaches the orchestrator's prompt: cleaned (no quotes, brackets, semicolons…), never refused for it. */
+const approvalText = z.string().max(2000).default('').transform(cleanApprovalText);
+/** What the approvals dialog remembers (settings). */
+export const approvalDefaultsSchema = z.object({
+  data: z.array(z.enum(APPROVAL_DATA)).max(APPROVAL_DATA.length).default([]).transform((d) => APPROVAL_DATA.filter((x) => d.includes(x))),
+  settingNote: approvalText,
+  other: approvalText,
+});
+/** The tester's approvals sent with a launch (v1.44.0). */
+export const testerApprovalsSchema = approvalDefaultsSchema.extend({ dev: personSchema.nullable().default(null) });
+
 export const settingsSchema = z.object({
   types: z
     .array(
@@ -189,6 +204,8 @@ export const settingsSchema = z.object({
   qa: qaConfigSchema.default(defaultQaConfig),
   // Missing in settings saved before v1.29.0.
   dailyGoal: z.number().int().min(1, 'The daily goal is at least 1 run').max(50, 'The daily goal is at most 50 runs').default(DEFAULT_DAILY_GOAL),
+  // Missing in settings saved before v1.44.0.
+  launchApprovals: approvalDefaultsSchema.default(defaultApprovals),
 });
 
 export const backupSchema = settingsSchema
@@ -328,6 +345,41 @@ export function readJiraSteps(raw: unknown[], ticket: string, skipped: string[] 
   return { steps, skippedSteps };
 }
 
+/** A GIF Claude names: only a file name in ~/Downloads (no folders), anything else is dropped. */
+const gifName = z
+  .string()
+  .trim()
+  .default('')
+  .transform((v) => (/^[\w.() -]{1,150}\.gif$/i.test(v) && !v.startsWith('.') ? v : ''));
+const bugStepState = z.object({ status: z.enum(['done', 'failed', 'skipped']), note: z.string().max(1000).default('') });
+/** The names A8 writes in its JSON (description_md, gif, assignee) are read too. */
+const preparedBugAliases = (raw: unknown): unknown => {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw;
+  const b = raw as Record<string, unknown>;
+  return {
+    ...b,
+    descriptionMd: b.descriptionMd ?? b.description_md ?? b.description,
+    gifFile: b.gifFile ?? b.gif,
+    assigneeAccountId: b.assigneeAccountId ?? b.assignee,
+  };
+};
+/** A PASSED W/F bug the orchestrator prepared; `key` and `steps` are the app's, kept in saved reports. */
+export const preparedBugSchema = z.preprocess(
+  preparedBugAliases,
+  z.object({
+    finding: clipped(40),
+    repro: clipped(80),
+    summary: clippedName(255),
+    assigneeAccountId: z.string().trim().default('').transform((v) => (/^[A-Za-z0-9:_-]{6,128}$/.test(v) ? v : '')),
+    assigneeName: clipped(200),
+    descriptionMd: clipped(30000),
+    gifFile: gifName,
+    sourceKey: z.string().trim().toUpperCase().default('').transform((v) => (/^[A-Z][A-Z0-9]+-\d+$/.test(v) ? v : '')),
+    key: z.string().trim().default('').transform((v) => (/^[A-Z][A-Z0-9]+-\d+$/.test(v) ? v : '')),
+    steps: z.partialRecord(z.enum(BUG_STEPS), bugStepState).default({}),
+  }),
+);
+
 /** Detailed QA report: one module per tested area with its steps, and the bugs found. */
 export const automationDetailsSchema = z.object({
   build: clipped(200),
@@ -373,6 +425,43 @@ export const automationDetailsSchema = z.object({
     .transform(({ steps, skippedSteps, ...comment }) => ({ ...comment, ...readJiraSteps(steps, comment.key, skippedSteps) }))
     .nullable()
     .default(null),
+  /** PASSED W/F bugs prepared for the tester to create from the report (v1.44.0); a bad one is dropped, not the report. */
+  preparedBugs: z
+    .array(z.unknown())
+    .default([])
+    .transform((items) => items.flatMap((item) => {
+      const parsed = preparedBugSchema.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    }).slice(0, 20)),
+});
+
+/** The verdict and the developer the tester confirms before publishing an orchestrator's QA comment. */
+export const verdictEditSchema = z.object({
+  verdict: z.enum(['PASSED', 'PASSED W/F', 'FAILED', 'BLOCKED']),
+  dev: personSchema.nullable().default(null),
+  /** The comment as the tester edited it in the report, so the change keeps their edits. */
+  body: z.string().max(30000).optional(),
+});
+
+/** The prepared bugs to create, as the tester picked and edited them. */
+export const bugsCreateSchema = z.object({
+  bugs: z
+    .array(
+      z.object({
+        index: z.number().int().min(0).max(19),
+        summary: z.string().trim().min(1, 'Each bug needs a title').max(255),
+        assignee: personSchema,
+      }),
+    )
+    .min(1, 'Choose at least one bug')
+    .max(20)
+    .refine((b) => new Set(b.map((x) => x.index)).size === b.length, 'A bug is listed twice'),
+});
+
+/** A Slack Incoming Webhook (Slack app → Incoming Webhooks); empty removes it. */
+export const SLACK_WEBHOOK = /^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9]+\/[A-Za-z0-9]+\/[A-Za-z0-9]+$/;
+export const slackConfigSchema = z.object({
+  webhook: z.string().trim().max(300).refine((v) => v === '' || SLACK_WEBHOOK.test(v), 'Not a Slack webhook URL (https://hooks.slack.com/services/…)'),
 });
 
 /** Bugs of a finished report, edited by the user in the language the report is shown in. */
@@ -395,7 +484,7 @@ export const reportBugsEditSchema = z.object({
 /** Translation returned by Claude: the summary and the report, with the same shape. */
 export const reportTranslationSchema = z.object({
   summary: clipped(5000),
-  details: automationDetailsSchema.omit({ jiraComment: true }).nullable().default(null),
+  details: automationDetailsSchema.omit({ jiraComment: true, preparedBugs: true }).nullable().default(null),
 });
 
 /** Result Claude reports when it finishes a smoke, a regression or an orchestrator run. */
@@ -440,4 +529,5 @@ export const storedAutomationSchema = z.object({
   site: z.string().max(100).default(''),
   ticketType: z.string().max(100).default(''),
   queued: z.object({ batch: z.string().max(100), retries: z.number().int().min(0).max(10) }).nullable().default(null),
+  approvals: testerApprovalsSchema.nullable().catch(null).default(null),
 });

@@ -50,8 +50,11 @@ describe('Run queue in the app', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Validar todos (3)' }));
     const dialog = await screen.findByRole('dialog');
     // STG first, then QA by priority; AVM-14 ("Test") is not offered.
-    const keys = within(dialog).getAllByRole('checkbox').map((c) => c.getAttribute('aria-label'));
+    const keys = [...dialog.querySelectorAll('.queue-list input[type=checkbox]')].map((c) => c.getAttribute('aria-label'));
     expect(keys).toEqual(['AVM-13', 'AVM-12', 'AVM-11']);
+    // One set of approvals for every ticket (v1.44.0): the defaults, PIT data only; closing is added here.
+    expect(within(dialog).getByRole('checkbox', { name: /Crear datos de prueba con prefijo PIT/ })).toHaveProperty('checked', true);
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Cerrar WOs y POs PIT/ }));
     expect(within(dialog).getByRole('region', { name: 'QA' }).textContent).toContain('El sitio está ocupado');
     expect(within(dialog).getByText(/Prioridad Highest/)).toBeTruthy();
 
@@ -65,6 +68,8 @@ describe('Run queue in the app', () => {
     // STG was free: AVM-13 started. AVM-12 waits for the smoke on QA.
     expect(body.automations.filter((a: { finishedAt: number | null }) => a.finishedAt === null).map((a: { target: string }) => a.target).sort()).toEqual(['AVM-13', 'QA']);
     expect(body.queue.items.map((q: { target: string }) => q.target)).toEqual(['AVM-12']);
+    expect(body.queue.items[0].approvals).toEqual({ data: ['create', 'close'], settingNote: '', other: '', dev: null });
+    expect(body.settings.launchApprovals.data).toEqual(['create', 'close']);
     // On its ticket card, and in the queue panel.
     const card = [...document.querySelectorAll<HTMLElement>('.tk')].find((el) => el.textContent!.includes('AVM-12'))!;
     expect(within(card).getByText('En cola · #1')).toBeTruthy();

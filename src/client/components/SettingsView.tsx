@@ -6,9 +6,10 @@ import { WorkReportCard } from './WorkReportCard';
 import { QaSitesCard } from './QaSitesCard';
 import { SiteLoginsCard } from './SiteLoginsCard';
 import { ProfileCard } from './ProfileCard';
+import { SlackCard } from './SlackCard';
 import { SetupCard } from './SetupCard';
 import { UpdatesCard } from './UpdatesCard';
-import { LANGUAGES, THEMES, type AppState, type Backup, type JiraConfigInput, type Lang, type SetupState, type Settings, type Theme } from '../../shared/types';
+import { LANGUAGES, THEMES, type AppState, type Backup, type JiraConfigInput, type Lang, type SetupState, type Settings, type SlackState, type Theme } from '../../shared/types';
 import { useLang, useText } from '../i18n';
 import { exportBackup, exportCsv } from '../exporters';
 import { Icon } from './icons';
@@ -24,6 +25,8 @@ interface SettingsViewProps {
   onCheckSetup: () => Promise<void>;
   /** A new setup check (after saving the QA profile). */
   onSetup: (setup: SetupState | null) => void;
+  /** The Slack webhook was saved or removed. */
+  onSlack: (slack: SlackState) => void;
   onCheckUpdates: () => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
@@ -92,7 +95,7 @@ const onEnter = (action: () => void) => (event: KeyboardEvent): void => {
   if (event.key === 'Enter') action();
 };
 
-export function SettingsView({ state, jiraLoading, onSaveSettings, onSaveJira, onImport, onRestore, onCheckSetup, onSetup, onCheckUpdates, onNotice, onError }: SettingsViewProps) {
+export function SettingsView({ state, jiraLoading, onSaveSettings, onSaveJira, onImport, onRestore, onCheckSetup, onSetup, onSlack, onCheckUpdates, onNotice, onError }: SettingsViewProps) {
   const { settings, runs, jira } = state;
   const lang = useLang();
   const t = useText(TEXT);
@@ -374,6 +377,7 @@ export function SettingsView({ state, jiraLoading, onSaveSettings, onSaveJira, o
           </div>
 
           <ProfileCard jiraConnected={jira.connection === 'connected'} onSaved={onSetup} onNotice={onNotice} onError={onError} />
+          <SlackCard slack={state.slack} onChange={onSlack} onNotice={onNotice} onError={onError} />
 
           <div className="card" style={{ marginBottom: 12 }}>
             <h3>{t.ticketLink}</h3>

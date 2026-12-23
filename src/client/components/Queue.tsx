@@ -7,6 +7,9 @@ import { useLang, useText } from '../i18n';
 import { KIND_LABEL } from './Automations';
 import { Icon } from './icons';
 import { useModalDialog } from './ui';
+import { ApprovalFields, PluginWarning } from './LaunchApprovals';
+import { defaultApprovals } from '../../shared/orchestrator';
+import type { ApprovalDefaults } from '../../shared/types';
 
 const TEXT = {
   es: {
@@ -23,6 +26,7 @@ const TEXT = {
     dialogTitle: 'Validar todos los tickets',
     dialogSub: 'Se encolan en su sitio según su estado de Jira y corren uno a la vez por sitio, del más urgente al más antiguo. Nada empieza hasta que confirmes.',
     dialogTeam: 'Los tickets que alguien del equipo está validando, tiene en cola o ya validó quedan sin marcar.',
+    approvalsFor: 'Las mismas aprobaciones valen para todos los tickets elegidos. Cada ticket vuelve a su asignado anterior en Jira; para elegir otro developer, lánzalo solo desde su tarjeta.',
     laneHint: (busy: boolean): string => (busy ? 'El sitio está ocupado: el primero empieza cuando se libere.' : 'El primero empieza ahora.'),
     laneTotal: (total: string, end: string) => `${total} en total · libre ~${end}`,
     startsAt: (time: string) => `empieza ~${time}`,
@@ -47,6 +51,7 @@ const TEXT = {
     dialogTitle: 'Validate all tickets',
     dialogSub: 'They are queued on their site according to their Jira status and run one at a time per site, most urgent first, then the oldest. Nothing starts until you confirm.',
     dialogTeam: 'Tickets a teammate is validating, has queued or already validated are left unchecked.',
+    approvalsFor: 'The same approvals apply to every chosen ticket. Each ticket goes back to its previous assignee in Jira; to choose another developer, launch it alone from its card.',
     laneHint: (busy: boolean): string => (busy ? 'The site is busy: the first one starts when it is free.' : 'The first one starts now.'),
     laneTotal: (total: string, end: string) => `${total} in all · free ~${end}`,
     startsAt: (time: string) => `starts ~${time}`,
@@ -157,7 +162,7 @@ export function QueuePanel({ state, onMove, onRemove, onResume }: QueuePanelProp
 interface ValidateAllProps {
   state: AppState;
   /** Queues the chosen tickets; true on success (then the dialog closes). */
-  onConfirm: (keys: string[]) => Promise<boolean>;
+  onConfirm: (keys: string[], approvals: ApprovalDefaults) => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -170,6 +175,7 @@ export function ValidateAllDialog({ state, onConfirm, onClose }: ValidateAllProp
   const [candidates] = useState(() => ticketsToValidate(state));
   const [chosen, setChosen] = useState(() => new Set(candidates.filter((c) => c.suggested).map((c) => c.ticket.key)));
   const [sending, setSending] = useState(false);
+  const [approvals, setApprovals] = useState<ApprovalDefaults>(() => state.settings.launchApprovals ?? defaultApprovals());
   const { qa } = state.settings;
   const lanes: QaSite[] = orderedSites(qa).filter((site) => candidates.some((c) => c.site.id === site.id));
   // Expected end of each site if every ticket shown were queued (rough: from earlier runs).
@@ -191,7 +197,7 @@ export function ValidateAllDialog({ state, onConfirm, onClose }: ValidateAllProp
   const confirm = async (): Promise<void> => {
     setSending(true);
     // In the order shown, which is the order they run in.
-    if (await onConfirm(candidates.filter((c) => chosen.has(c.ticket.key)).map((c) => c.ticket.key))) onClose();
+    if (await onConfirm(candidates.filter((c) => chosen.has(c.ticket.key)).map((c) => c.ticket.key), approvals)) onClose();
     else setSending(false);
   };
 
@@ -245,6 +251,13 @@ export function ValidateAllDialog({ state, onConfirm, onClose }: ValidateAllProp
             </ol>
           </section>
         ))}
+        {candidates.length > 0 && (
+          <>
+            <ApprovalFields value={approvals} onChange={setApprovals} />
+            <p className="hint wrap">{t.approvalsFor}</p>
+            <PluginWarning setup={state.setup} />
+          </>
+        )}
         <div className="actions">
           <div className="spacer" />
           <button type="button" className="btn" onClick={onClose}>{t.cancel}</button>

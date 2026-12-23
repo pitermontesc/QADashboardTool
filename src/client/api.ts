@@ -1,5 +1,6 @@
 import type {
   ActivityItem, AppState, AssistantReply, AssistantTurn, Automation, Backup, BackupList, JiraConfigInput, JiraState, Lang, QaPerson, QaProfile, QaTester, QueueItem, TeamView, ReportBugEdit, SetupState, Settings, TestRun, TestRunInput,
+  ApprovalDefaults, SlackState, TesterApprovals, Verdict,
   PerfSite, PerfState, Scenario, ScenarioInput, ScenariosState,
 } from '../shared/types';
 import type { ReportSpan, SavedReportList, WorkReportFile } from '../shared/workReport';
@@ -67,11 +68,14 @@ export const api = {
   restoreBackup: (name: string) => request<AppState>('POST', `/api/backups/${encodeURIComponent(name)}/restore`, {}),
   getLog: () => request<{ file: string; lines: string[] }>('GET', '/api/log'),
   saveJiraConfig: (config: JiraConfigInput) => request<JiraState>('PUT', '/api/jira/config', config),
-  runOrchestrator: (key: string, fullCoverage = false) =>
-    request<LaunchResult>('POST', `/api/orchestrator/${encodeURIComponent(key)}`, fullCoverage ? { fullCoverage } : {}),
+  /** `approvals`: what the tester approved in the dialog; without it the run goes as before (the assistant). */
+  runOrchestrator: (key: string, fullCoverage = false, approvals: TesterApprovals | null = null) =>
+    request<LaunchResult>('POST', `/api/orchestrator/${encodeURIComponent(key)}`, { ...(fullCoverage && { fullCoverage }), ...(approvals && { approvals }) }),
+  ticketDeveloper: (key: string) =>
+    request<{ dev: QaPerson | null; source: 'assignee' | 'changelog' | 'none' }>('GET', `/api/jira/developer/${encodeURIComponent(key)}`),
   runRegression: (run: string, dryRun = false) => request<LaunchResult>('POST', '/api/regression', { run, dryRun }),
   runSmoke: (site: string) => request<LaunchResult>('POST', '/api/smoke', { site }),
-  queueTickets: (keys: string[]) => request<AppState>('POST', '/api/queue', { keys }),
+  queueTickets: (keys: string[], approvals: ApprovalDefaults | null = null) => request<AppState>('POST', '/api/queue', approvals ? { keys, approvals } : { keys }),
   removeQueued: (id: string) => request<AppState>('DELETE', `/api/queue/${encodeURIComponent(id)}`),
   moveQueued: (id: string, direction: 'up' | 'down') => request<AppState>('POST', `/api/queue/${encodeURIComponent(id)}/move`, { direction }),
   resumeLane: (site: string) => request<AppState>('POST', '/api/queue/resume', { site }),
@@ -80,6 +84,12 @@ export const api = {
   postJiraComment: (id: string, body: string) => request<Automation>('POST', `/api/automation/${encodeURIComponent(id)}/jira-comment`, { body }),
   dismissJiraComment: (id: string, dismissed: boolean) =>
     request<Automation>('POST', `/api/automation/${encodeURIComponent(id)}/jira-comment/dismiss`, { dismissed }),
+  reviseVerdict: (id: string, verdict: Verdict, dev: QaPerson | null, body: string) =>
+    request<Automation>('PUT', `/api/automation/${encodeURIComponent(id)}/verdict`, { verdict, dev, body }),
+  createPreparedBugs: (id: string, bugs: { index: number; summary: string; assignee: QaPerson }[]) =>
+    request<Automation>('POST', `/api/automation/${encodeURIComponent(id)}/prepared-bugs`, { bugs }),
+  saveSlackWebhook: (webhook: string) => request<SlackState>('PUT', '/api/slack', { webhook }),
+  testSlack: () => request<{ ok: true }>('POST', '/api/slack/test', {}),
   updateReportBugs: (id: string, lang: Lang, bugs: ReportBugEdit[]) =>
     request<Automation>('PUT', `/api/automation/${encodeURIComponent(id)}/bugs`, { lang, bugs }),
   askAssistant: (messages: AssistantTurn[]) => request<AssistantReply>('POST', '/api/assistant', { messages }),

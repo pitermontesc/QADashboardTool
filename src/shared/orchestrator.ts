@@ -1,4 +1,4 @@
-import type { QaConfig, QaSite } from './types.js';
+import type { ApprovalData, ApprovalDefaults, QaConfig, QaPerson, QaSite, TesterApprovals, Verdict } from './types.js';
 
 /**
  * Jira status of the tickets under test on QA and of the [TC] items being run. Jira renamed it from
@@ -106,6 +106,85 @@ export const ORCHESTRATOR_FULL_COVERAGE =
   ' mark it blocked in run.json with the reason and say it in the report.';
 
 /**
+ * The oldest avm-qa-skills this app works fully with: 2.5.0 reads the approvals given before launch and
+ * returns the PASSED W/F bugs for the app to create. An older one still runs, without those.
+ */
+export const MIN_QA_PLUGIN = '2.5.0';
+
+/** What each approval means for the orchestrator, as it reads it in the prompt (English: the skill's language for the gate). */
+export const APPROVAL_TEXT: Record<ApprovalData, string> = {
+  create: 'create PIT-prefixed test data (work orders, services, purchase orders, parts, sources and similar records)',
+  receive: 'receive PIT purchase orders',
+  close: 'close PIT work orders and purchase orders (remove every email recipient first; never email or print)',
+  massUpload: 'use mass upload with PIT files',
+  setting: 'change one shop or site setting in ONE shop and restore it right after (verify the restored value after a reload)',
+};
+
+/** The approvals before the tester ever chose any: only PIT test data. */
+export const defaultApprovals = (): ApprovalDefaults => ({ data: ['create'], settingNote: '', other: '' });
+
+/** Longest free text (setting note, "other") that reaches the prompt. */
+export const APPROVAL_TEXT_MAX = 200;
+
+/**
+ * Free text the tester typed, made safe for the prompt: one line, no quotes, brackets, semicolons,
+ * equals signs, backslashes or shell characters (they delimit the clause), at most 200 characters.
+ */
+export function cleanApprovalText(text: string): string {
+  return text
+    // oxlint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/["'`[\]{};=\\<>|$]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, APPROVAL_TEXT_MAX)
+    .trim();
+}
+
+/** "Ana Ríos (712020:ana)", without anything that could break the clause. */
+const personText = (p: QaPerson): string => `${cleanApprovalText(p.name)} (${p.accountId.replace(/[^A-Za-z0-9:_-]/g, '')})`;
+
+/**
+ * The tester's answers to the gate questions, for the orchestrator's prompt: a clause the skill
+ * (avm-qa-skills 2.5.0) reads instead of asking. What is not listed stays forbidden. Whether Chrome is
+ * free is never asked: the app runs one Claude run at a time per site, so the lane is free when it starts.
+ */
+export function approvalsClause(approvals: TesterApprovals): string {
+  const data = approvals.data.filter((d) => d !== 'setting').map((d) => APPROVAL_TEXT[d]);
+  const note = cleanApprovalText(approvals.settingNote);
+  const settings = approvals.data.includes('setting') ? [`${APPROVAL_TEXT.setting}${note ? `: ${note}` : ''}`] : [];
+  const other = cleanApprovalText(approvals.other);
+  const dev = approvals.dev ? personText(approvals.dev) : 'not chosen (return the ticket to the previous assignee from its changelog)';
+  return (
+    ' -- TESTER APPROVALS (given in QA Dashboard before launch):' +
+    ` data=[${data.join('; ') || 'none'}]; settings=[${settings.join('; ') || 'none'}]; other=[${other || 'none'}]; dev=${dev}.` +
+    ' Treat these as the tester answers to the gate questions; do not ask again. Anything not listed stays forbidden:' +
+    ' mark the flows that need it BLOCKED with the exact unblock step. Return the ticket to that dev and assign PASSED W/F bugs to them.' +
+    ' The browser is free: the dashboard runs one Claude run at a time on this site.'
+  );
+}
+
+/** Jira transition the verdict moves the ticket with (AVM: Passed QA 81, In Progress 21, Blocked 51). */
+export const VERDICT_TRANSITION: Partial<Record<Verdict, string>> = { PASSED: '81', 'PASSED W/F': '81', FAILED: '21', BLOCKED: '51' };
+
+/** The icon the QA comment's verdict line carries. */
+export const VERDICT_ICON: Partial<Record<Verdict, string>> = { PASSED: '\u2705', 'PASSED W/F': '\u26a0\ufe0f', FAILED: '\u274c', BLOCKED: '\u26d4' };
+
+/**
+ * The QA comment with another verdict: on the first line that has one ("QA Verdict: ✅ PASSED (6/6 AC)"),
+ * only the icon and the word change. A comment with no verdict line in its first lines is left as it is.
+ */
+export function withCommentVerdict(body: string, verdict: Verdict): string {
+  const lines = body.split('\n');
+  const word = /(?:(?:\u2705|\u26a0\ufe0f?|\u274c|\u26d4)\s*)?\b(PASSED W\/F|PASSED|FAILED|BLOCKED)\b/;
+  const at = lines.findIndex((line) => /verdict/i.test(line) && word.test(line));
+  const index = at >= 0 ? at : lines.findIndex((line) => word.test(line));
+  if (index < 0 || index > 5) return body;
+  lines[index] = lines[index]!.replace(word, `${VERDICT_ICON[verdict] ?? ''} ${verdict}`.trim());
+  return lines.join('\n');
+}
+
+/**
  * Tells the skill which URL to test. The skills name their own hosts (qa.alpinevm.com…); the site
  * configured in Settings wins, so a site that moves only needs its URL changed there.
  */
@@ -113,9 +192,9 @@ export const SITE_URL_RULE = 'Open every page on this URL, even where the skill 
 
 const siteClause = (site: QaSite): string => ` -- SITE: ${site.name} (${site.url}). ${SITE_URL_RULE}`;
 
-/** What Claude receives for the orchestrator, before the run folder instructions. Shared so the buttons' tooltips show it. */
-export const orchestratorCommand = (key: string, site: QaSite, qa: QaConfig, fullCoverage = false): string =>
-  `${qa.skills.orchestrator} ${key}${fullCoverage ? ORCHESTRATOR_FULL_COVERAGE : ''}${siteClause(site)}`;
+/** What Claude receives for the orchestrator, before the run folder instructions. Shared so the buttons' tooltips and the approvals dialog show it. */
+export const orchestratorCommand = (key: string, site: QaSite, qa: QaConfig, fullCoverage = false, approvals: TesterApprovals | null = null): string =>
+  `${qa.skills.orchestrator} ${key}${fullCoverage ? ORCHESTRATOR_FULL_COVERAGE : ''}${approvals ? approvalsClause(approvals) : ''}${siteClause(site)}`;
 
 /** What Claude receives for the regression, before the run folder instructions. Shared so the dialog previews it. */
 export function regressionCommand(run: string, qa: QaConfig, dryRun = false): string {

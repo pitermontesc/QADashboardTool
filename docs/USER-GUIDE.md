@@ -15,9 +15,11 @@ The UI can be switched between English and Spanish (see [Language: English or Sp
 2. [First launch](#2-first-launch)
    - [Set up this Mac](#set-up-this-mac)
    - [My QA profile](#my-qa-profile)
+   - [Bug notices in Slack](#bug-notices-in-slack)
 3. [Connect Jira](#3-connect-jira)
 4. [Log a test from a ticket](#4-log-a-test-from-a-ticket)
    - [Validate a ticket with the QA orchestrator](#validate-a-ticket-with-the-qa-orchestrator)
+   - [Approvals before launch](#approvals-before-launch)
    - [Skills and agents behind each button](#skills-and-agents-behind-each-button)
    - [Full coverage: every orchestrator agent](#full-coverage-every-orchestrator-agent)
    - [Validate all tickets: the run queue](#validate-all-tickets-the-run-queue)
@@ -25,6 +27,7 @@ The UI can be switched between English and Spanish (see [Language: English or Sp
    - [Run the smoke test with Claude Code](#run-the-smoke-test-with-claude-code)
    - [Run the regression with Claude Code](#run-the-regression-with-claude-code)
    - [Automated QA runs in Runs and on the dashboard](#automated-qa-runs-in-runs-and-on-the-dashboard)
+   - [Bugs to create (PASSED W/F)](#bugs-to-create-passed-wf)
    - [Claude assistant](#claude-assistant)
 6. [Read the dashboard](#6-read-the-dashboard)
    - [Team view](#team-view)
@@ -95,6 +98,7 @@ To run the orchestrator, the smoke or the regression with Claude, this Mac needs
 | **Claude Code installed** | Yes | In Terminal: `curl -fsSL https://claude.ai/install.sh \| bash` |
 | **Signed in to Claude Code** | Yes | In Terminal: `claude auth login`, with your organization account (runs use your plan) |
 | **QA skills** | Yes, the ones each run uses | Install the `avm-qa-skills` plugin from the organization library, or type in **Sites & skills** the exact name of the skill you use |
+| **avm-qa-skills plugin version** | Recommended: 2.5.0 or later | Update the plugin from the organization library (claude.ai → Customize → Plugins) or with `/plugin install avm-qa-skills@claudeai-organization-library` inside Claude Code. An older plugin still runs, but it does not read the [approvals](#approvals-before-launch) you give before launch (so, with nobody to answer, it leaves those flows untested) and does not return the [PASSED W/F bugs](#bugs-to-create-passed-wf). The app reads the version from `claude plugin list` or the plugin's `plugin.json`; if it cannot, the row says **Not checked** and nothing is blocked |
 | **Claude in Chrome connected** | Recommended | Install the extension, sign in and run `claude --chrome` once. Without the browser, runs end in BLOCKED |
 | **QA profile** | Recommended | **My QA profile**, below; without it, the skills use your Jira account |
 | **Jira connected** | Recommended | Section 3; without it there are no tickets for the orchestrator |
@@ -112,11 +116,28 @@ The QA skills assign tickets and sign reports with the name of the person runnin
 
 ![My QA profile: the tester taken from Jira and the TC executor found by name](img/19-profile.png)
 
-1. **Tester (you):** with Jira connected (section 3), **Use my Jira account** fills in your name and accountId.
+1. **Tester (you):** with Jira connected (section 3), **Use my Jira account** fills in your name and accountId. **Slack member ID (optional)** is your Slack ID, for the one-line notice of each bug created (in Slack: your profile → ⋮ → **Copy member ID**; it starts with `U`). Leave it empty to remove it.
 2. **TC executor:** type part of their name in **Search Jira by name**, click **Search** and choose them. Only active people are listed. Leave it empty and the `[TC]` items stay with you.
 3. **Save profile.** The app writes the file (other settings in it are kept), and **Set up this Mac** shows the profile as ready.
 
-The fields can also be typed by hand. An accountId looks like `712020:7439f202-…`; the app does not save one that does not.
+The fields can also be typed by hand. An accountId looks like `712020:7439f202-…`, and a Slack member ID like `U0123ABCD45`; the app does not save one that does not.
+
+### Bug notices in Slack
+
+When you create a [PASSED W/F bug](#bugs-to-create-passed-wf) from a report, the app announces it in Slack with exactly one line, no emoji:
+
+`[AVM-7416] [[WO: Lines] Total off by one cent] [Rafael Moraes] - bug found on [AVM-7266]` (the key links to the bug)
+
+It posts through a Slack **Incoming Webhook** that you create once, pointing to your own DM or to a private channel of yours:
+
+1. Open [api.slack.com/apps](https://api.slack.com/apps) → **Create New App** → **From scratch**, name it (for example "QA Dashboard") and pick the workspace.
+2. In **Incoming Webhooks**, turn it on, click **Add New Webhook to Workspace** and choose **your own DM** (or a private channel only you are in). If your workspace asks for an admin's approval, request it.
+3. Copy the webhook URL (`https://hooks.slack.com/services/…`).
+4. In **Types & settings → Bug notices in Slack**, paste it, click **Save**, then **Send test**: a test line arrives where you chose.
+
+The URL is a secret, kept like the Jira token: only on this Mac, in the app's data file (readable only by you). It never comes back to the screen (the card shows only its last characters), it is not in **Export** or the team folder, and it is hidden in the app log. **Remove** deletes it. Without a webhook, bugs are still created; their Slack step shows **skipped**, and creating again after you add one sends the missing lines.
+
+In an interactive chat run (not from the app), the orchestrator sends that line itself, through the Slack connector, to the `slackUserId` of your profile; in a run from the app, only the app sends it, so it never arrives twice.
 
 ## 3. Connect Jira
 
@@ -245,7 +266,7 @@ Tickets in **On Develop** or **On Staging** have two buttons below them: **▷ R
 
 ![On Develop and On Staging ticket cards, each with the "Run QA orchestrator" and "Full" buttons below](img/17-orchestrator.png)
 
-1. **Click "Run QA orchestrator"** on the ticket card. The app shows the notice **QA orchestrator running in the background for AVM-7057**.
+1. **Click "Run QA orchestrator"** on the ticket card and answer the [approvals](#approvals-before-launch) dialog (what the orchestrator may change on the site and who to return the ticket to), then **Launch**. The app shows the notice **QA orchestrator running in the background for AVM-7057**.
 2. **The ticket card changes to "Running · validating · N min"** and the header shows **Running**. Click either one to see the progress live (see [Follow a run in progress](#follow-a-run-in-progress)).
 3. **The app assigns the ticket to you** in Jira before Claude starts (your click is the approval), and tells Claude who had it, so it can give it back at the end. If Jira cannot (for example, it is not connected), the run starts anyway and the assignment becomes the first step to publish.
 4. The orchestrator analyzes the ticket, runs the cases on the ticket's site (the QA URL in **Types & settings → Sites & skills** for On Develop, by default test.alpinedatasolutions.com), writes the TCs in testomat.io and ends with a **PASSED / PASSED W/F / FAILED / BLOCKED** verdict. It does not write in Jira itself: in a run with no window, your organization's Jira connector asks for an approval nobody can give. It leaves ready the QA comment and every Jira step after it: the transition for the verdict, giving the ticket back, and the `[TC]` board items. You publish them with one click from the report (see **QA comment for Jira** below).
@@ -257,9 +278,25 @@ Requirements and limits:
 - The button appears only on **On Develop** or **On Staging** tickets. If the ticket changed status in Jira, click **Refresh from Jira** first; the app does not launch the orchestrator for a ticket that is no longer in those statuses.
 - **One run at a time per site.** Two runs on the same site share Chrome, the test users and the data, so they would get in each other's way. If the site is busy (another ticket, a smoke test or the regression is running there), the ticket waits in that site's queue: the app says **AVM-7057 queued on its site (position 1)**, the card shows **Queued · #1**, and it starts on its own when the site is free. QA and STG are separate: a ticket on QA and one on STG run at the same time.
 
+### Approvals before launch
+
+In a chat, the orchestrator stops at its gate and asks you which data it may change, whether a shop setting may be changed and who to give the ticket back to. A run from the app has nobody to answer, so **▷ Run QA orchestrator** and **Full** first open a dialog with those questions:
+
+- **Data changes the orchestrator may make on the site**: **Create PIT-prefixed test data** (WOs, services, POs, parts, sources…), **Receive PIT POs**, **Close PIT WOs and POs** (never email or print), **Use mass upload with PIT files**, and **Change a shop or site setting in ONE shop and restore it afterwards**, with an optional note of which setting. **Other** takes anything else you allow, in your words (for example "Move to External Work on PIT WO W9256727"). Anything you leave unchecked stays forbidden: the flows that need it end **BLOCKED** with the step to unblock them, as before.
+- **Return the ticket to**: the developer the ticket goes back to when it passes, and who gets the PASSED W/F bugs. The app fills it in from Jira: the ticket's assignee, or, if it is already yours, the person it was taken from (its history). **Change** searches Jira's people, as in My QA profile.
+- **What Claude receives** shows the prompt with your answers.
+
+The answers travel in the prompt as a clause the plugin reads (2.5.0 or later): ` -- TESTER APPROVALS (given in QA Dashboard before launch): data=[…]; settings=[…]; other=[…]; dev=<name> (<accountId>). Treat these as the tester answers to the gate questions; do not ask again…`. Quotes, brackets, semicolons and line breaks in what you type are removed, so nothing you type can change the rest of the prompt. A setting changed with your approval is changed in one shop only, restored at the end and checked after a reload.
+
+**Your choices become the defaults** the next time the dialog opens (the developer does not: it is per ticket). The first time, only **Create PIT-prefixed test data** is checked. **Cancel** launches nothing.
+
+The app never asks whether Chrome is free: it runs one Claude run at a time per site, so a launch while the site is busy simply waits in the queue.
+
+**Validate all** shows the same data choices once, for every ticket you queue; each ticket goes back to its own previous assignee in Jira. To choose another developer for one ticket, launch it alone from its card. A run the assistant proposes opens the same dialog.
+
 ### Skills and agents behind each button
 
-Every Claude run is a Claude Code skill of the `avm-qa-skills` plugin (2.4.0 or later for everything below). The test type of the run it logs comes from the button:
+Every Claude run is a Claude Code skill of the `avm-qa-skills` plugin (2.5.0 or later for everything below; **Set up this Mac** warns about an older one). The test type of the run it logs comes from the button:
 
 | Button | Test type | Skill | What it does |
 | --- | --- | --- | --- |
@@ -290,7 +327,7 @@ The other skills of the plugin are not behind a button. The orchestrator calls s
 | **A9 Edge-case explorer** | Attacks the edges the criteria do not spell out: limits, decimals and commas, special characters, double click, refresh or Back in the middle of a save, two tabs on the same record, closed or deleted records, dates, roles. It runs the safe ones and leaves a **guide for manual testing** with what a person should still try and why | Sonnet |
 | A6 Automation TC author | Writes automation-ready TCs in testomat.io and their `[TC]` items | Sonnet |
 | A7 Bug reporter | Reproduces each failure again and drafts the bug | Sonnet |
-| A8 PASSED W/F bug filer | On PASSED W/F, reproduces again the findings you choose, records a GIF and prepares each bug; you get one Slack line per bug created | Sonnet |
+| A8 PASSED W/F bug filer | On PASSED W/F, reproduces again the findings (in a run from the app: every High, Medium and Low one, never an observation), records a GIF and prepares each bug; you pick and create them from the report and get one Slack line per bug created | Sonnet |
 
 **Edge cases and manual testing.** A9 does not replace your manual session; it makes it sharper. In the report, its executed cases appear in the results with `E-` ids, and **Edge cases for manual testing** lists, ranked, what is still worth trying by hand: cases that need another user, a setting change, a real printer or email, a visual judgment or a long wait. On small (S) tickets A9 does not open the browser and only writes that guide. A9 and `avm-edge-case-tester` use the same catalog of edge cases.
 
@@ -346,7 +383,8 @@ To validate every ticket that is ready, click **▷ Validate all (N)** next to *
    
    Each site shows the estimated total and when it would be free (**~1 h 36 min in all · free ~15:47**).
 2. **Checked by default**: tickets never validated, and those whose last run was **BLOCKED** (nothing was really tested). A ticket already validated on that site shows its last verdict there (**Validated on 20/11/2026: PASSED**) and is unchecked; check it to run it again. A validation counts only on the site where it ran: a ticket that passed on QA and moved to On Staging comes checked on STG. If you are in a [team](#team-view), a ticket a teammate is validating, has queued or validated on that site is unchecked too, and says who (**Luis Torres is validating it · 12 min**).
-3. Click **Queue N tickets**. Nothing starts before this. The first ticket of each free site starts at once; the rest wait their turn.
+3. Choose the **approvals** for every queued ticket (see [Approvals before launch](#approvals-before-launch)): one set for all, and each ticket goes back to its own previous assignee.
+4. Click **Queue N tickets**. Nothing starts before this. The first ticket of each free site starts at once; the rest wait their turn.
 
 The **Run queue** card on the dashboard shows each site with what is running there and what is waiting, in order, with the estimated start of each one (**starts ~14:43**) and when the site would be free. Use **↑ ↓** to change the order within a site and **✕** to take a run out of the queue. The header shows how many are queued (**AVM-7057 · 12 min · 3 queued**).
 
@@ -457,7 +495,9 @@ Click any of those indicators to open the run. You see the **Live activity**: wh
 - **Bugs found**: Jira key, title, severity and module, with a link to each bug. Once the run has finished, **Edit** lets you fix them: add the Jira key of a bug you filed later (with only the key, the link is built from your Jira site), correct a title, severity or module, and add or remove bugs. The change is saved in every language of the report, and the run's bug count follows the list. A bug that another report also lists with the same Jira key (for example, found on QA and again on STG) shows **Also in Smoke QA · 11/19**, and the dashboard's **Bugs found** counts it once.
   - **Copy the Slack notice** (the copy icon next to a bug with a Jira key) copies the line the orchestrator sends by Slack for each bug it creates: `[AVM-7049] [title] [assignee] - bug found on [ticket]`. The assignee is whoever the bug is assigned to in Jira when you click (**Unassigned** if nobody); "found on" names the ticket for the orchestrator and the run (for example **Smoke STG**) otherwise. Paste it in Slack: the key stays linked to the bug. Use it for bugs the app's runs found, since the orchestrator only sends the notice itself when you run it in Claude Code. If Jira cannot be read, the line is copied without the assignee and the app says so. A teammate's report, shown read only, does not have it.
 - **Notes**: what was left untested and why, risks and notes from Claude.
-- **QA comment for Jira**: the comment the skill wrote for the ticket and, under **After the comment**, the Jira steps the orchestrator prepared, in order: **Move AVM-… to Passed QA**, **Assign AVM-… to** the developer who had it, **Create Tests "[TC] AVM-… …", linked to AVM-…** and moving that item. Review them, edit the comment if needed, and click **Publish on Jira (comment + N steps)** (asks for confirmation). The app posts the comment and then makes each step with your Jira email and API token, the same ones used for the ticket list, and adds a **View on Jira** link. Each step shows **done**, **pending** or **failed** with Jira's reason; a new item shows its key. The first step that fails stops the rest: fix the cause (for example, move the ticket by hand if Jira does not offer that transition) and click **Publish the N pending steps**, which goes on from there without posting the comment or creating an item again. When the ticket passes (PASSED or PASSED W/F), every `[TC]` item, new or from an earlier run of the ticket, goes to **On Develop** and to the TC executor of your QA profile: if Claude left that out, the app adds **Move … to On Develop** and **Assign … to** the executor at the end. With any other verdict the items stay with you. A step on an existing issue (such as a `[TC]` item of an earlier run) is made only if Jira shows it linked to the ticket; otherwise it fails and says why. Steps Claude prepared for another project, or that could not be read, are listed apart and never made. A report without steps has the **Post on AVM-…** button as before. **Copy** copies it to the clipboard. If you already posted another comment on the ticket (for example, after finishing by hand what was blocked), click **Already posted / Dismiss** (asks for confirmation) so the app does not post it; **Restore** makes it pending again.
+- **QA comment for Jira**: until anything is published, the top of this section has **Verdict** and **Return the ticket to**. Changing the verdict (PASSED, PASSED W/F, FAILED, BLOCKED) changes the comment's first line (only its icon and word: `QA Verdict: ❌ FAILED (6/6 AC)`), the transition step (Passed QA, transition 81, for PASSED and PASSED W/F; In Progress, 21, for FAILED; Blocked, 51, for BLOCKED), the run's verdict and its record in Runs. A verdict that no longer passes drops the steps that hand the `[TC]` items to the TC executor; one that passes now adds them. **Change** next to the developer searches Jira and changes the **Assign AVM-… to** step (and the bugs still to create that went to the previous one). Your edits to the comment text are kept. Once the comment or a step is published, change the verdict in Jira. Then the comment the skill wrote for the ticket and, under **After the comment**, the Jira steps the orchestrator prepared, in order: **Move AVM-… to Passed QA**, **Assign AVM-… to** the developer who had it, **Create Tests "[TC] AVM-… …", linked to AVM-…** and moving that item. Review them, edit the comment if needed, and click **Publish on Jira (comment + N steps)** (asks for confirmation). The app posts the comment and then makes each step with your Jira email and API token, the same ones used for the ticket list, and adds a **View on Jira** link. Each step shows **done**, **pending** or **failed** with Jira's reason; a new item shows its key. The first step that fails stops the rest: fix the cause (for example, move the ticket by hand if Jira does not offer that transition) and click **Publish the N pending steps**, which goes on from there without posting the comment or creating an item again. When the ticket passes (PASSED or PASSED W/F), every `[TC]` item, new or from an earlier run of the ticket, goes to **On Develop** and to the TC executor of your QA profile: if Claude left that out, the app adds **Move … to On Develop** and **Assign … to** the executor at the end. With any other verdict the items stay with you. A step on an existing issue (such as a `[TC]` item of an earlier run) is made only if Jira shows it linked to the ticket; otherwise it fails and says why. Steps Claude prepared for another project, or that could not be read, are listed apart and never made. A report without steps has the **Post on AVM-…** button as before. **Copy** copies it to the clipboard. If you already posted another comment on the ticket (for example, after finishing by hand what was blocked), click **Already posted / Dismiss** (asks for confirmation) so the app does not post it; **Restore** makes it pending again.
+
+- **Bugs to create (PASSED W/F)**: see [below](#bugs-to-create-passed-wf).
 
 Runs from before this version only include the summary; the report says so.
 
@@ -470,6 +510,17 @@ Since they are normal runs, they count in the KPIs and charts, and the latest sm
 ![Smoke and Regression cards with their latest Claude run: Smoke STG GO (Passed) and Regression NO-GO (Failed)](img/21-suites-with-results.png)
 
 If Claude never reports, you can complete the "In progress" run by hand with **Edit** in **Runs**.
+
+### Bugs to create (PASSED W/F)
+
+When a ticket ends **PASSED W/F**, its findings need their own bugs. In a chat, the orchestrator asks which ones and creates them; in a run from the app it cannot ask, so its A8 agent reproduces again every High, Medium and Low finding (never an observation), records a GIF of each one that reproduces into your **Downloads** folder, and prepares the bug. A finding that does not reproduce gets nothing. The report lists the prepared bugs under **Bugs to create (PASSED W/F)**:
+
+- a checkbox per bug (all checked at first), its finding and reproduction (**F-1 · CONFIRMED (2/2)**), an editable **title**, **Assigned to** (the developer you chose before launch, or the ticket's previous assignee; **Change** searches Jira), the **Description** to preview and the **GIF** name.
+- **Create N bugs on Jira** (asks for confirmation) creates the checked ones, one after another, with your Jira email and API token. For each one: **Create** (Bug in the ticket's project, in the board's **active sprint**; the description goes first as "placeholder" because the project automation overwrites it), **Description** (the real one), **Link** (`Relates` to the ticket), **GIF** (uploaded from `~/Downloads`), **Read-back** (assignee, link, GIF and sprint, as Jira has them) and **Slack** (the [one-line notice](#bug-notices-in-slack)). Each step shows **done**, **failed** with Jira's or Slack's message, or **skipped**, and the new bug's key.
+- **Never twice.** The key is saved as soon as Jira gives it. If a step fails, **Retry the pending steps** goes on from there without creating the bug again. A GIF that is not in Downloads does not stop the bug: its step says **GIF not found in Downloads (…): attach it by hand**. A Slack post that fails never undoes the bug, and can be retried.
+- Bugs you leave unchecked stay in the report; you can create them later. A run in test mode creates nothing.
+
+The board's active sprint is read from the board link in **Jira connection**; without a board, or without an active sprint, the bug is created without one and the **Create** step says so.
 
 ### Claude assistant
 
@@ -781,6 +832,9 @@ Single keys (`N`, `/`) do nothing while you are typing in a field.
 | **A report is still in its original language** | The translation failed (for example, with no connection). Open the report and click **Retry**. |
 | **"Post on AVM-…" fails** | Check in **Types & settings** that Jira is connected: the comment is posted with the same email and API token. |
 | **A Jira step after the comment failed** | The step says why (Jira's own message). If Jira does not offer the transition from the ticket's current status, move it by hand or fix the status, then click **Publish the N pending steps**: it goes on from the failed one. Done steps, the comment and items already created are not repeated. |
+| **"Your avm-qa-skills plugin is 2.4.0"** in the approvals dialog, or **Check it** on the plugin row of Set up this Mac | Update the plugin to 2.5.0 or later from the organization library (or with the command on the card), restart Claude Code and click **Check again**. Until then the orchestrator ignores the approvals and does not return PASSED W/F bugs. |
+| **A PASSED W/F bug step failed** | Each step says why. **Create** failed: nothing was made; fix the cause (for example, an assignee who cannot be assigned) and click **Retry the pending steps**. **GIF not found**: attach the GIF from Downloads by hand in Jira (the bug is created). **Slack**: check the webhook with **Send test** in **Bug notices in Slack**, then retry: only the missing line is sent. |
+| **The verdict cannot be changed** | It can only change before anything is published. Once the comment or a step is in Jira, change the verdict and the transition in Jira. |
 | **The orchestrator did not assign the ticket** | The app assigns it when you launch the run, with your Jira connection and the tester in **My QA profile** (or your Jira user). If Jira was not connected, the assignment is the first step to publish in the report. |
 | **macOS says the app cannot be opened** | It is not signed: in **System Settings → Privacy & Security**, click **Open Anyway** next to the message about "QA Dashboard". Right-click → Open no longer skips this on current macOS. If it still does not open, check that you downloaded the installer for your Mac: `arm64` for Apple Silicon, `x64` for Intel. |
 | **A queued ticket was taken out: "… is already validating …"** | A teammate started that ticket while it waited in your queue (or validated it on that site). Their report shows in **Team → Validated tickets** when it ends; queue it again only if it needs another run. |

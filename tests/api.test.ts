@@ -250,6 +250,7 @@ describe('QA orchestrator', () => {
       build: '2.14.0',
       notes: '',
       jiraComment: null,
+      preparedBugs: [],
       modules: [{
         name: 'Work Orders', status: 'passed', warning: false, minutes: 4, notes: '',
         steps: [{ name: 'Open list', status: 'passed', notes: '' }, { name: 'Filter by status', status: 'skipped', notes: 'No data' }],

@@ -80,6 +80,30 @@ export interface Settings {
   qa: QaConfig;
   /** Runs a day the "Your day" ring counts toward. */
   dailyGoal: number;
+  /** The approvals the tester gave the last time they launched the orchestrator: the dialog starts from them (v1.44.0). */
+  launchApprovals: ApprovalDefaults;
+}
+
+/** Data changes the tester can approve before launching the orchestrator (v1.44.0). */
+export const APPROVAL_DATA = ['create', 'receive', 'close', 'massUpload', 'setting'] as const;
+export type ApprovalData = (typeof APPROVAL_DATA)[number];
+
+/** What the approvals dialog remembers between launches: never the developer (one per ticket). */
+export interface ApprovalDefaults {
+  data: ApprovalData[];
+  /** Which shop or site setting may be changed (only with `setting`); free text, cleaned before it reaches the prompt. */
+  settingNote: string;
+  /** Anything else the tester allows; free text, cleaned. */
+  other: string;
+}
+
+/**
+ * The tester's answers to the orchestrator's gate questions, given in the dashboard before launch:
+ * an unattended run cannot ask them (v1.44.0).
+ */
+export interface TesterApprovals extends ApprovalDefaults {
+  /** Developer to return the ticket to and to assign PASSED W/F bugs to; null: the previous assignee Jira shows. */
+  dev: QaPerson | null;
 }
 
 export interface JiraTicket {
@@ -211,6 +235,39 @@ export interface JiraComment {
   skippedSteps: string[];
 }
 
+/** What the app does, in order, to create a prepared PASSED W/F bug. */
+export const BUG_STEPS = ['create', 'description', 'link', 'gif', 'check', 'slack'] as const;
+export type BugStep = (typeof BUG_STEPS)[number];
+export interface BugStepState {
+  status: 'done' | 'failed' | 'skipped';
+  /** Why it failed or was skipped (Jira's or Slack's message), or what it found. */
+  note: string;
+}
+
+/**
+ * A bug for a PASSED W/F finding that the orchestrator re-reproduced and prepared but could not create
+ * (unattended run): the tester picks and creates it from the report (v1.44.0).
+ */
+export interface PreparedBug {
+  /** Finding id in the QA comment (F-2). */
+  finding: string;
+  /** Re-reproduction verdict: CONFIRMED (2/2), INTERMITTENT (1/3). */
+  repro: string;
+  summary: string;
+  assigneeAccountId: string;
+  assigneeName: string;
+  /** Markdown, in the avm-bug-reporter format. */
+  descriptionMd: string;
+  /** The reproduction GIF's file name in ~/Downloads; empty if none. */
+  gifFile: string;
+  /** The ticket it was found on. */
+  sourceKey: string;
+  /** Key of the bug once Jira made it: it is never created twice. */
+  key: string;
+  /** How each step went; a step not listed is still to do. */
+  steps: Partial<Record<BugStep, BugStepState>>;
+}
+
 /** Detailed QA report Claude sends when it finishes: modules, steps and bugs. */
 export interface AutomationDetails {
   /** Version or build tested, if visible on the site. */
@@ -220,6 +277,8 @@ export interface AutomationDetails {
   /** Observations, risks, or what was left untested. */
   notes: string;
   jiraComment: JiraComment | null;
+  /** PASSED W/F bugs the orchestrator prepared for the tester to create (v1.44.0; missing in reports from older apps, a teammate's included). */
+  preparedBugs?: PreparedBug[];
 }
 
 /** Summary and report translated to another language (the Jira comment is not translated). */
@@ -267,6 +326,8 @@ export interface Automation {
   ticketType: string;
   /** Set when the run came from the queue: its batch ("Validate all" click or single launch) and automatic retries so far. */
   queued: { batch: string; retries: number } | null;
+  /** Orchestrator: what the tester approved before launch, with the developer the app resolved; null if launched without the dialog (missing before v1.44.0). */
+  approvals?: TesterApprovals | null;
 }
 
 /** A run waiting for its site's lane to be free. */
@@ -285,6 +346,8 @@ export interface QueueItem {
   batch: string;
   /** Automatic retries so far (a run BLOCKED by the environment is retried once). */
   retries: number;
+  /** Orchestrator: the tester's approvals, given when it was queued (v1.44.0). */
+  approvals?: TesterApprovals | null;
 }
 
 /** Summary of a finished batch of queued runs. */
@@ -459,8 +522,8 @@ export interface UpdateState {
 }
 
 /** Something this Mac needs for runs with Claude. */
-export type SetupCheckId = 'claude' | 'login' | 'skills' | 'chrome' | 'profile' | 'jira' | 'jmeter';
-/** `invalid`: the QA profile exists but lacks the tester's name or accountId. `unknown`: it could not be checked. */
+export type SetupCheckId = 'claude' | 'login' | 'skills' | 'plugin' | 'chrome' | 'profile' | 'jira' | 'jmeter';
+/** `invalid`: the QA profile exists but lacks the tester's name or accountId, or the plugin is older than the app needs. `unknown`: it could not be checked. */
 export type SetupStatus = 'ok' | 'missing' | 'invalid' | 'unknown';
 
 export interface SetupCheck {
@@ -663,6 +726,15 @@ export interface AppState {
   scenarios: ScenariosState;
   /** 1-user checks of the scenarios' performance scripts. */
   perf: PerfState;
+  /** The Slack webhook for bug notices: whether there is one, never the URL itself (v1.44.0). */
+  slack: SlackState;
+}
+
+/** What the UI sees of the Slack Incoming Webhook: never its URL. */
+export interface SlackState {
+  configured: boolean;
+  /** The webhook's last characters, to tell which one is saved (…a1B2). */
+  hint: string;
 }
 
 export interface Backup extends Settings {

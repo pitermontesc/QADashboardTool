@@ -63,8 +63,12 @@ describe('Full coverage button', () => {
     expect(within(card('AVM-23')).queryByRole('button', { name: /cobertura completa/ })).toBeNull();
 
     fireEvent.click(full);
+    // The approvals come first (v1.44.0).
+    const dialog = await screen.findByRole('dialog', { name: 'Antes de lanzar la cobertura completa en AVM-21' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lanzar' }));
     await waitFor(async () => expect((await running()).map((a: { target: string; fullCoverage: boolean }) => [a.target, a.fullCoverage])).toEqual([['AVM-21', true]]));
     expect(jobs.at(-1)!.prompt).toMatch(/^\/avm-qa-skills:avm-qa-orchestrator AVM-21 -- FULL COVERAGE:/);
+    expect(jobs.at(-1)!.prompt).toContain(' -- TESTER APPROVALS (given in QA Dashboard before launch): data=[create PIT-prefixed test data');
 
     // The run's report says it has full coverage.
     fireEvent.click(await within(card('AVM-21')).findByTitle('Ver el progreso de la ejecución'));
@@ -75,6 +79,7 @@ describe('Full coverage button', () => {
     render(<App />);
     await screen.findByRole('button', { name: /AVM-22 con cobertura completa/ }); // The tickets loaded.
     fireEvent.click(within(card('AVM-22')).getByRole('button', { name: 'Ejecutar orquestador QA' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Antes de lanzar el orquestador en AVM-22' })).getByRole('button', { name: 'Lanzar' }));
     await waitFor(async () => expect((await running()).map((a: { target: string; fullCoverage: boolean }) => [a.target, a.fullCoverage])).toEqual([['AVM-22', false]]));
     expect(jobs.at(-1)!.prompt).not.toContain('FULL COVERAGE');
     fireEvent.click(await within(card('AVM-22')).findByTitle('Ver el progreso de la ejecución'));

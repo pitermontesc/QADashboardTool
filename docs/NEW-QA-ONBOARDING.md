@@ -4,7 +4,7 @@ For another team member to use QA Dashboard and the AVM QA skills with their own
 
 ## 1. The person inviting
 
-- [ ] **Skills published in the organization.** The `avm-qa-skills` plugin, 2.4.0 or later (it includes the orchestrator with its edge-case explorer and PASSED W/F bug filer), is already in the organization library and is not tied to anyone: each QA uses their own profile. Send them the link: <https://claude.ai/customize/plugins/plugin_01W7CGiL5o3doWhowWcddeqT>.
+- [ ] **Skills published in the organization.** The `avm-qa-skills` plugin, 2.5.0 or later (it includes the orchestrator with its edge-case explorer and PASSED W/F bug filer, and reads the approvals the app sends), is already in the organization library and is not tied to anyone: each QA uses their own profile. Send them the link: <https://claude.ai/customize/plugins/plugin_01W7CGiL5o3doWhowWcddeqT>.
 - [ ] **App.** Send them the [latest release](https://github.com/pitermontesc/QADashboardTool/releases/latest): the `arm64` installer for an Apple Silicon Mac, `x64` for an Intel Mac.
 - [ ] **User guide.** Share the published guide from its **Share** menu. The app and the guide are available in English and Spanish.
 - [ ] **Information they will need:**
@@ -24,6 +24,8 @@ For another team member to use QA Dashboard and the AVM QA skills with their own
 - [ ] **Skills.** Install the `avm-qa-skills` plugin from the organization library in one of these ways:
   - on claude.ai: <https://claude.ai/customize/plugins/plugin_01W7CGiL5o3doWhowWcddeqT>;
   - in Claude Code: add the organization library under `/plugin` → **Marketplaces** and run `/plugin install avm-qa-skills@claudeai-organization-library`.
+
+  The app needs **2.5.0 or later**: **Set up this Mac** shows the installed version and warns about an older one.
 
   Check with `/skills` in Claude Code that `avm-qa-orchestrator`, `avm-smoke-tester`, `avm-regression-runner`, `avm-qa-validator` and the rest are listed. The app checks it too, in **Types & settings → Set up this Mac**.
 
@@ -61,6 +63,7 @@ For another team member to use QA Dashboard and the AVM QA skills with their own
     "tcExecutor": { "name": "Paulo Sanchez", "accountId": "712020:7439f202-d2d1-4c3e-ad76-338d4b912816" }
   }
   ```
+- [ ] **Bug notices in Slack.** For the bugs you create from the app, create a Slack **Incoming Webhook** to your own DM or a private channel (api.slack.com/apps → Create New App → From scratch → Incoming Webhooks → Add New Webhook to Workspace), paste its URL in **Types & settings → Bug notices in Slack**, **Save** and **Send test**. The URL stays on your Mac like the Jira token. Steps in the user guide (**Bug notices in Slack**).
 - [ ] **Team.** In the **Team** tab (`⌘4`), choose the team's shared folder (the person inviting tells you which one; it must be synced on your Mac) and join. Your runs and reports then show up for the others, and theirs for you. A ticket card says when a teammate is already validating it.
 - [ ] **Sites & skills.** In **Types & settings → Sites & skills**, check:
   - The QA and STG sites, their Jira statuses and the test run domains. The defaults are the AVM ones.
@@ -69,7 +72,8 @@ For another team member to use QA Dashboard and the AVM QA skills with their own
 
 ## 3. Good to know before you start
 
-- **The app does not ask you anything.** Runs execute on their own in `auto` mode: Claude creates bugs, comments and moves tickets **on your behalf**, following each skill's criteria. Review its decisions in the notes of each report.
+- **You answer the orchestrator's questions before it starts.** **Run QA orchestrator** and **Full** open a dialog: which data it may change on the site (PIT data, receiving or closing PIT POs and WOs, mass upload, one setting in one shop), anything else you allow, and who to return the ticket to (filled in from Jira). After that, runs execute on their own in `auto` mode: nothing you did not approve is changed (those flows end BLOCKED with the step to unblock them). The app never asks whether Chrome is free: it runs one run at a time per site.
+- **You publish.** The QA comment, the transition, giving the ticket back and the `[TC]` items wait in the report for **Publish on Jira**; before that you can change the verdict and the developer. On PASSED W/F, the bugs the orchestrator prepared wait under **Bugs to create (PASSED W/F)**: pick them, adjust title or assignee, and **Create N bugs on Jira** (sprint, link, GIF and one Slack line each). Review Claude's decisions in the notes of each report.
 - **Your data is yours.** It stays on your Mac (`~/Library/Application Support/QA Dashboard/`). Only if you join a team, your runs, reports and queue go to the team folder (never your Jira token or settings), and the dashboard tells you which tickets the others are validating, so nobody runs one twice.
   - To pass runs to someone else, use **Export backup (JSON)**. Importing **replaces** the data of the person importing.
   - Never share `qa-tests.json`: it contains your Jira API token.
@@ -78,7 +82,7 @@ For another team member to use QA Dashboard and the AVM QA skills with their own
 
 ## 4. Final check
 
-- [ ] **Set up this Mac:** in **Types & settings → Set up this Mac**, everything is **Ready** (Claude Code, its sign-in, the QA skills, Claude in Chrome, the QA profile and Jira). What is missing says how to fix it.
+- [ ] **Set up this Mac:** in **Types & settings → Set up this Mac**, everything is **Ready** (Claude Code, its sign-in, the QA skills, the avm-qa-skills version, Claude in Chrome, the QA profile and Jira). What is missing says how to fix it.
 - [ ] **Demo:** open **Help → Open demo (sample data)**, launch the smoke on QA and open its report.
 - [ ] **Real app:** click **Refresh from Jira** and check that your tickets appear.
 - [ ] **Real smoke on QA:** launch it from the Smoke card and check that:
@@ -86,6 +90,7 @@ For another team member to use QA Dashboard and the AVM QA skills with their own
   - it ends in GO, NO-GO or BLOCKED;
   - the report says **Tester: your name**.
 - [ ] **Orchestrator on one of your tickets in On Develop:** check that:
+  - the approvals dialog opens first, with the ticket's developer filled in from Jira;
   - the ticket is assigned to you, not to someone else;
   - the QA comment is signed with your name;
   - the `[TC]` items move to the TC executor when the ticket passes QA.

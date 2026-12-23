@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express, { type ErrorRequestHandler, type Express, type RequestHandler } from 'express';
@@ -7,13 +7,17 @@ import { HttpError } from './errors.js';
 import { translateError } from './i18n.js';
 import { addDays, toYmd } from '../shared/dates.js';
 import { LANGUAGES } from '../shared/types.js';
-import type { Automation, AutomationDetails, AutomationKind, JiraStep, Lang, PerfCheck, PerfSite, PerfState, QueueItem, ReleaseInfo, Scenario, TeamMember, TeamState, TeamView, UpdateState } from '../shared/types.js';
+import type { Automation, AutomationDetails, AutomationKind, BugStep, BugStepState, JiraStep, Lang, PerfCheck, PerfSite, PerfState, PreparedBug, QueueItem, ReleaseInfo, Scenario, TeamMember, TeamState, TeamView, TesterApprovals, UpdateState } from '../shared/types.js';
 import { perfPlan, perfWrites, scenarioIn, scenarioText, translationFits } from '../shared/scenarios.js';
 import { perfLimitMs, stopsRound } from '../shared/perf.js';
 import { PERF_SITE_LABEL, hasFindings, perfFindings, perfReport } from '../shared/perfReport.js';
 import { runPerfCheck, type PerfChecker, type PerfHandle } from './perfCheck.js';
 import { SKILL_KINDS, checkSkill, launchBlocker, probeSetup, profileFacts, readyFacts, setupState, skillOf, type SetupFacts, type SetupProbe, type SkillRename } from './setup.js';
-import { assignIssue, createIssue, fetchAssignee, fetchJiraMyself, fetchJiraTickets, fetchSprints, fetchTcsCreated, isLinkedTo, linkIssues, postJiraComment, searchJiraUsers, setDescription, transitionIssue } from './jira.js';
+import {
+  activeSprint, assignIssue, attachFile, attachmentNames, createIssue, fetchAssignee, fetchJiraMyself, fetchJiraTickets, fetchSprints, fetchTcsCreated, isLinkedTo, linkIssues,
+  postJiraComment, readBackIssue, searchJiraUsers, setDescription, ticketDeveloper, transitionIssue,
+} from './jira.js';
+import { bugSlackLine, postSlack } from './slack.js';
 import { PROFILE_FILE, profileInputSchema, readQaProfile, writeQaProfile } from './profile.js';
 import { appVersion, compareVersions, fetchLatestRelease, type LatestRelease } from './updates.js';
 import { buildTeamFile, displayPath, prepareTeamFolder, readTeamFolder, removeTeamFile, syncedFolders, teamFileName, writeTeamFile } from './team.js';
@@ -28,9 +32,10 @@ import { ASSISTANT_SCHEMA, assistantContext, assistantPrompt, assistantSystem, p
 import { findSite, isTicketKey, readyStatuses, siteForStatus, TESTING_STATUS } from '../shared/orchestrator.js';
 import { isEnvironmentBlock, isSessionExpired, isUsageLimit, laneOf, queuePosition, ticketsToValidate } from '../shared/queue.js';
 import { claimFor, teamClaims } from '../shared/claims.js';
-import { VERDICTS_BY_KIND, automationTitle, handOffTcItems, jiraInstruction, reportInstruction, runForAutomation, type JiraLaunch } from './automation.js';
+import { VERDICTS_BY_KIND, automationTitle, handOffTcItems, jiraInstruction, reportInstruction, reviseComment, runForAutomation, runWithVerdict, type JiraLaunch } from './automation.js';
 import {
-  automationResultSchema, backupSchema, type AutomationResult, jiraConfigSchema, reportBugsEditSchema, reportTranslationSchema, runInputSchema, settingsSchema,
+  automationResultSchema, backupSchema, type AutomationResult, bugsCreateSchema, jiraConfigSchema, reportBugsEditSchema, reportTranslationSchema, runInputSchema, settingsSchema,
+  slackConfigSchema, testerApprovalsSchema, verdictEditSchema,
   scenarioImportSchema, scenarioInputSchema, scenarioModulesSchema, scenarioChecksSchema, perfTicketSchema, scenarioReviewSchema, scenarioTextSchema,
 } from './schemas.js';
 import { REPORT_SPANS, buildWorkReport, isEmptyReport, periodFileName, periodName, reportPeriod, sprintPeriod, workReportHtml, workReportText, type ReportPeriod, type WorkReport } from '../shared/workReport.js';
@@ -90,7 +95,12 @@ export interface AppOptions {
   chromeLogin?: ChromeLogin;
   /** Least time between two automatic sign-ins on the same site (default 15 min), so a failing one never loops. */
   autoLoginGapMs?: number;
+  /** Where the orchestrator's reproduction GIFs are (default ~/Downloads, Chrome's download folder); the tests use their own. */
+  downloadsDir?: string;
 }
+
+/** Largest GIF the app attaches to a bug (Jira's own limit is usually higher; the skill keeps them under 4 MB). */
+const MAX_GIF_BYTES = 25 * 1024 * 1024;
 
 /** Default least time between two automatic sign-ins on a site. */
 const AUTO_LOGIN_GAP_MS = 15 * 60_000;
@@ -1043,7 +1053,18 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     }
     const { verdict, summary, link } = result;
     // In test mode nothing goes to Jira: a comment Claude prepared anyway is not offered for posting.
-    let details = automation.dryRun && result.details ? { ...result.details, jiraComment: null } : result.details;
+    let details = automation.dryRun && result.details ? { ...result.details, jiraComment: null, preparedBugs: [] } : result.details;
+    // Prepared bugs are only for the run's own ticket and only an orchestrator's; Claude never says one was created.
+    if (details) {
+      const dev = automation.approvals?.dev ?? null;
+      const preparedBugs = automation.kind !== 'orchestrator'
+        ? []
+        : details.preparedBugs
+            .map((b) => ({ ...b, sourceKey: b.sourceKey || automation.target, key: '', steps: {} }))
+            .filter((b) => b.sourceKey === automation.target)
+            .map((b) => (b.assigneeAccountId || !dev ? b : { ...b, assigneeAccountId: dev.accountId, assigneeName: dev.name }));
+      details = { ...details, preparedBugs };
+    }
     // When the ticket passes, its [TC] items go to the TC executor even if Claude left that step out.
     if (automation.kind === 'orchestrator' && details?.jiraComment) {
       const earlier = store.getState().automations.filter((a) => a.id !== id);
@@ -1073,11 +1094,12 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   /** What a launch needs: the run to record (with its lane) and the prompt for Claude. */
   interface LaunchSpec {
     input: Parameters<Store['startAutomation']>[0];
-    prompt: (extra: string) => string;
+    /** `approvals`: the orchestrator's, with the developer the app resolved at launch. */
+    prompt: (extra: string, approvals?: TesterApprovals | null) => string;
   }
 
   /** The orchestrator on a loaded ticket, on the site its Jira status maps to (On Develop → QA, On Staging → STG). */
-  const orchestratorSpec = (key: string, fullCoverage = false): LaunchSpec => {
+  const orchestratorSpec = (key: string, fullCoverage = false, approvals: TesterApprovals | null = null): LaunchSpec => {
     if (!isTicketKey(key)) throw new HttpError(400, `Invalid ticket: ${key}`);
     const ticket = store.getJiraState().tickets.find((t) => t.key === key);
     if (!ticket) throw new HttpError(404, `${key} is not among the loaded Jira tickets`);
@@ -1088,8 +1110,8 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     }
     const title = automationTitle('orchestrator', key, lang(), ticket.summary);
     return {
-      input: { kind: 'orchestrator', target: key, env: site.env, title, site: site.id, ticketType: ticket.type, fullCoverage },
-      prompt: (extra) => orchestratorPrompt(key, site, qa, extra, fullCoverage),
+      input: { kind: 'orchestrator', target: key, env: site.env, title, site: site.id, ticketType: ticket.type, fullCoverage, approvals },
+      prompt: (extra, resolved = approvals) => orchestratorPrompt(key, site, qa, extra, fullCoverage, resolved),
     };
   };
 
@@ -1113,7 +1135,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
 
   /** The spec of a queued run, read again when its turn comes (the ticket or the settings may have changed). */
   const specFor = (item: QueueItem): LaunchSpec =>
-    item.kind === 'orchestrator' ? orchestratorSpec(item.target, item.fullCoverage) : item.kind === 'smoke' ? smokeSpec(item.site) : regressionSpec(item.target, item.dryRun);
+    item.kind === 'orchestrator' ? orchestratorSpec(item.target, item.fullCoverage, item.approvals) : item.kind === 'smoke' ? smokeSpec(item.site) : regressionSpec(item.target, item.dryRun);
 
   /**
    * Assigns an orchestrator's ticket to the QA running it, before Claude starts: their click is the
@@ -1154,9 +1176,15 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     launching.add(automation.id);
     try {
       const jira = input.kind === 'orchestrator' && !input.dryRun ? await assignForRun(input.target) : null;
+      // No developer chosen in the dialog: the one the ticket had before the tester, as Jira says.
+      let approvals = input.approvals ?? null;
+      if (approvals && !approvals.dev && jira?.previous && jira.previous.accountId !== jira.tester?.accountId) {
+        approvals = { ...approvals, dev: jira.previous };
+        store.setAutomationApprovals(automation.id, approvals);
+      }
       const handle = await launch({
         id: automation.id,
-        prompt: prompt(reportInstruction(input.kind, port, automation.id, settings.language, reportKey) + (jira ? jiraInstruction(jira, settings.language) : '')),
+        prompt: prompt(reportInstruction(input.kind, port, automation.id, settings.language, reportKey) + (jira ? jiraInstruction(jira, settings.language) : ''), approvals),
         onExit: ({ code, lastMessage }) => {
           running.delete(automation.id);
           // Claude reports with a POST before exiting; if it did not, the run must not stay "in progress" forever.
@@ -1209,7 +1237,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     }
     if (queue.items.some((q) => q.kind === kind && q.target === target)) throw new HttpError(409, `${runLabel(kind, target)} is already queued`);
     if (laneBusy(site) || queue.items.some((q) => q.site === site)) {
-      const [queued] = store.enqueue([{ kind, target, site, dryRun: spec.input.dryRun ?? false, fullCoverage: spec.input.fullCoverage ?? false }]);
+      const [queued] = store.enqueue([{ kind, target, site, dryRun: spec.input.dryRun ?? false, fullCoverage: spec.input.fullCoverage ?? false, approvals: spec.input.approvals ?? null }]);
       const position = queuePosition(store.getState().queue.items, queued!);
       log.info('queue.add', { kind, target, site, position });
       return { queued: queued!, position };
@@ -1351,11 +1379,11 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     const expired = isSessionExpired(a) && !isUsageLimit(a);
     if (a.queued && expired) {
       // Nothing was tested: it runs first, as it was, once the QA signs in and resumes.
-      const [again] = store.enqueue([{ kind: a.kind, target: a.target, site, dryRun: a.dryRun, fullCoverage: a.fullCoverage, batch: a.queued.batch, retries: a.queued.retries }]);
+      const [again] = store.enqueue([{ kind: a.kind, target: a.target, site, dryRun: a.dryRun, fullCoverage: a.fullCoverage, approvals: a.approvals, batch: a.queued.batch, retries: a.queued.retries }]);
       store.requeueFirst(again!);
       log.info('queue.requeue', { target: a.target, site, reason: 'sign-in session expired' });
     } else if (a.queued && a.kind === 'orchestrator' && a.queued.retries < 1 && isEnvironmentBlock(a) && !isUsageLimit(a)) {
-      store.enqueue([{ kind: a.kind, target: a.target, site, dryRun: a.dryRun, fullCoverage: a.fullCoverage, batch: a.queued.batch, retries: a.queued.retries + 1 }]);
+      store.enqueue([{ kind: a.kind, target: a.target, site, dryRun: a.dryRun, fullCoverage: a.fullCoverage, approvals: a.approvals, batch: a.queued.batch, retries: a.queued.retries + 1 }]);
       log.info('queue.retry', { target: a.target, site, reason: 'BLOCKED by the environment' });
     }
     const waiting = new Set(store.getState().queue.items.map((q) => q.site));
@@ -1480,9 +1508,34 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     res.status(result && 'position' in result ? 202 : 200).json(result);
   };
 
+  /**
+   * The approvals the tester gave in the dialog, or none (the assistant, an older window): then the run
+   * goes as before, and the skill decides unattended. The choices become the dialog's next defaults.
+   */
+  const launchApprovals = (raw: unknown): TesterApprovals | null => {
+    if (raw === undefined || raw === null) return null;
+    const approvals = testerApprovalsSchema.parse(raw);
+    const { settings } = store.getState();
+    const { dev: _dev, ...defaults } = approvals;
+    if (JSON.stringify(defaults) !== JSON.stringify(settings.launchApprovals)) store.saveSettings({ ...settings, launchApprovals: defaults });
+    return approvals;
+  };
+
   api.post('/orchestrator/:key', async (req, res) => {
-    const body = (req.body ?? {}) as { fullCoverage?: unknown };
-    sendLaunch(res, await requestLaunch(orchestratorSpec(String(req.params.key), body.fullCoverage === true)));
+    const body = (req.body ?? {}) as { fullCoverage?: unknown; approvals?: unknown };
+    const key = String(req.params.key);
+    // The ticket is checked before the approvals are kept as the next defaults.
+    orchestratorSpec(key, body.fullCoverage === true);
+    sendLaunch(res, await requestLaunch(orchestratorSpec(key, body.fullCoverage === true, launchApprovals(body.approvals))));
+  });
+
+  /** Who to return a ticket to (its assignee, or the one it was taken from), for the approvals dialog. */
+  api.get('/jira/developer/:key', async (req, res) => {
+    const key = String(req.params.key);
+    if (!isTicketKey(key)) throw new HttpError(400, `Invalid ticket: ${key}`);
+    const creds = store.getJiraCredentials();
+    const tester = readQaProfile(profileFile).tester ?? (await fetchJiraMyself(creds, options.fetchImpl));
+    res.json(await ticketDeveloper(creds, key, tester.accountId, options.fetchImpl));
   });
 
   api.post('/regression', async (req, res) => {
@@ -1499,13 +1552,16 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
 
   /** "Validate all": queues the chosen tickets, each on its site's lane, in the app's order. */
   api.post('/queue', async (req, res) => {
-    const { keys } = z.object({ keys: z.array(z.string().trim().max(50)).min(1).max(100) }).parse(req.body);
+    const { keys, approvals: raw } = z.object({ keys: z.array(z.string().trim().max(50)).min(1).max(100), approvals: z.unknown().optional() }).parse(req.body);
     const check = assertCanLaunch('orchestrator');
     if (check) await check;
+    // One set of approvals for every ticket; each goes back to its own previous assignee.
+    const shared = launchApprovals(raw);
+    const approvals = shared && { ...shared, dev: null };
     const wanted = new Set(keys);
     const chosen = ticketsToValidate(store.getState()).filter((c) => wanted.has(c.ticket.key));
     if (chosen.length === 0) throw new HttpError(409, 'None of those tickets can be queued (not ready, already running or already queued)');
-    const [first] = store.enqueue(chosen.map((c) => ({ kind: 'orchestrator', target: c.ticket.key, site: c.site.id, dryRun: false })));
+    const [first] = store.enqueue(chosen.map((c) => ({ kind: 'orchestrator', target: c.ticket.key, site: c.site.id, dryRun: false, approvals })));
     log.info('queue.add', { batch: first?.batch, tickets: chosen.map((c) => `${c.ticket.key}@${c.site.id}`).join(',') });
     pump();
     res.json(fullState());
@@ -1689,6 +1745,191 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     } finally {
       posting.delete(id);
     }
+  });
+
+  /**
+   * The verdict and the developer the tester confirms before publishing (v1.44.0): the QA comment's
+   * verdict line, the ticket's transition and assignment, the run's result and its test run follow.
+   * Refused once anything was published: Jira already has the other verdict.
+   */
+  api.put('/automation/:id/verdict', (req, res) => {
+    const id = String(req.params.id);
+    const automation = store.getAutomation(id);
+    if (!automation) throw new HttpError(404, 'That run no longer exists');
+    if (automation.kind !== 'orchestrator') throw new HttpError(409, 'Only the verdict of an orchestrator run can be changed');
+    if (automation.finishedAt === null) throw new HttpError(409, 'That run is still in progress');
+    const comment = automation.details?.jiraComment;
+    if (!comment) throw new HttpError(404, 'This run has no Jira comment');
+    if (posting.has(id) || comment.posted || comment.steps.some((s) => s.done)) {
+      throw new HttpError(409, 'The QA comment is already published: change the verdict in Jira');
+    }
+    const { verdict, dev, body } = verdictEditSchema.parse(req.body);
+    const { settings, automations } = store.getState();
+    const before = comment.steps.find((s): s is Extract<JiraStep, { op: 'assign' }> => s.op === 'assign' && s.key === comment.key);
+    const oldDev = automation.approvals?.dev?.accountId ?? before?.accountId ?? '';
+    const revised = reviseComment(
+      { ...comment, body: body?.trim() ? body.trim() : comment.body },
+      verdict, dev, readQaProfile(profileFile).tcExecutor, automations.filter((a) => a.id !== id), settings.qa.tcStatus,
+    );
+    // Bugs still to create that went to the developer before go to the one chosen now.
+    const preparedBugs = (automation.details!.preparedBugs ?? []).map((b) =>
+      dev && !b.key && (!b.assigneeAccountId || b.assigneeAccountId === oldDev) ? { ...b, assigneeAccountId: dev.accountId, assigneeName: dev.name } : b,
+    );
+    if (dev && automation.approvals) store.setAutomationApprovals(id, { ...automation.approvals, dev });
+    const was = automation.verdict;
+    const updated = store.reviseVerdict(id, verdict, { ...automation.details!, jiraComment: revised, preparedBugs }, (run) => runWithVerdict(run, was, verdict));
+    log.info('report.verdict', { run: id, key: comment.key, from: was, to: verdict, dev: dev?.name });
+    res.json(updated);
+  });
+
+  // ── PASSED W/F bugs the orchestrator prepared, created with the tester's Jira token ─────────────
+  const downloadsDir = options.downloadsDir ?? path.join(os.homedir(), 'Downloads');
+  /** A step to (re)do: never done, or failed; a Slack notice skipped for lack of a webhook is tried again. */
+  const toDo = (bug: PreparedBug, step: BugStep): boolean => {
+    const state = bug.steps[step];
+    return !state || state.status === 'failed' || (step === 'slack' && state.status === 'skipped');
+  };
+
+  /**
+   * Creates one prepared bug, or goes on with it from the step that failed: create (active sprint,
+   * description "placeholder", which the project automation overwrites), the real description, the
+   * Relates link to the ticket, the GIF from Downloads, a read-back and the one-line Slack notice.
+   * The key is saved as soon as Jira gives it, so a bug is never created twice. A missing GIF, a
+   * read-back that differs or a failed Slack post never stop or undo the bug.
+   */
+  const createPreparedBug = async (id: string, index: number, sprint: () => Promise<{ id: number; name: string } | null>): Promise<void> => {
+    const creds = store.getJiraCredentials();
+    const fetchImpl = options.fetchImpl;
+    const bug = (): PreparedBug => store.getAutomation(id)!.details!.preparedBugs![index]!;
+    const set = (step: BugStep, state: BugStepState): void => {
+      store.savePreparedBug(id, index, (b) => ({ ...b, steps: { ...b.steps, [step]: state } }));
+    };
+    const why = (err: unknown): string => translateError(err instanceof Error ? err.message : String(err), lang());
+    const en = lang() === 'en';
+    let changed = false;
+    const attempt = async (step: BugStep, action: () => Promise<string>, blocking: boolean): Promise<boolean> => {
+      if (!toDo(bug(), step)) return true;
+      try {
+        set(step, { status: 'done', note: await action() });
+        changed = true;
+        return true;
+      } catch (err) {
+        set(step, { status: 'failed', note: why(err) });
+        log.warn('bug.step-failed', { run: id, bug: index + 1, step, error: why(err) });
+        return !blocking;
+      }
+    };
+    const source = bug().sourceKey;
+    if (!bug().key) {
+      try {
+        const found = await sprint();
+        const key = await createIssue(creds, {
+          project: source.replace(/-\d+$/, ''), issueType: 'Bug', summary: bug().summary, description: 'placeholder',
+          assignee: bug().assigneeAccountId, fields: found ? { customfield_10020: found.id } : {},
+        }, fetchImpl);
+        const note = found ? `Sprint: ${found.name}` : en ? 'No active sprint on the board: add it by hand' : 'El board no tiene sprint activo: agrégalo a mano';
+        store.savePreparedBug(id, index, (b) => ({ ...b, key, steps: { ...b.steps, create: { status: 'done', note } } }));
+        changed = true;
+        log.info('bug.created', { run: id, key, source });
+      } catch (err) {
+        set('create', { status: 'failed', note: why(err) });
+        log.warn('bug.step-failed', { run: id, bug: index + 1, step: 'create', error: why(err) });
+        return;
+      }
+    }
+    const key = bug().key;
+    if (!(await attempt('description', async () => (await setDescription(creds, key, bug().descriptionMd || bug().summary, fetchImpl), ''), true))) return;
+    if (!(await attempt('link', async () => (await linkIssues(creds, 'Relates', key, source, fetchImpl), source), true))) return;
+    if (toDo(bug(), 'gif')) {
+      const name = bug().gifFile;
+      const file = name ? path.join(downloadsDir, name) : '';
+      if (!name) set('gif', { status: 'skipped', note: en ? 'No GIF was prepared' : 'No se preparó ningún GIF' });
+      else if (!existsSync(file)) set('gif', { status: 'failed', note: en ? `GIF not found in Downloads (${name}): attach it by hand` : `No está el GIF en Descargas (${name}): adjúntalo a mano` });
+      else {
+        await attempt('gif', async () => {
+          if (statSync(file).size > MAX_GIF_BYTES) throw new HttpError(413, 'The GIF is larger than 25 MB: attach it by hand');
+          if ((await attachmentNames(creds, key, fetchImpl)).includes(name)) return name;
+          const data = readFileSync(file);
+          await attachFile(creds, key, name, new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer), 'image/gif', fetchImpl);
+          return name;
+        }, false);
+      }
+    }
+    if (changed || toDo(bug(), 'check')) {
+      try {
+        const back = await readBackIssue(creds, key, fetchImpl);
+        const b = bug();
+        const problems = [
+          b.assigneeAccountId && back.assignee !== b.assigneeAccountId ? (en ? 'assignee differs' : 'otro asignado') : '',
+          back.linked.includes(source) ? '' : en ? `not linked to ${source}` : `sin enlace a ${source}`,
+          b.steps.gif?.status === 'done' && !back.attachments.includes(b.gifFile) ? (en ? 'GIF not attached' : 'sin el GIF') : '',
+          b.steps.create?.note.startsWith('Sprint:') && !back.sprint ? (en ? 'not in the sprint' : 'fuera del sprint') : '',
+        ].filter(Boolean);
+        set('check', problems.length ? { status: 'failed', note: problems.join(', ') } : { status: 'done', note: '' });
+      } catch (err) {
+        set('check', { status: 'failed', note: why(err) });
+      }
+    }
+    if (toDo(bug(), 'slack')) {
+      const webhook = store.getSlackWebhook();
+      if (!webhook) set('slack', { status: 'skipped', note: en ? 'No Slack webhook in Types & settings' : 'No hay webhook de Slack en Tipos y ajustes' });
+      else {
+        await attempt('slack', async () => {
+          const b = bug();
+          await postSlack(webhook, bugSlackLine(creds.site, key, b.summary, b.assigneeName || b.assigneeAccountId, source), fetchImpl);
+          return '';
+        }, false);
+      }
+    }
+  };
+
+  /** Creates the prepared bugs the tester picked, with their edits, one after another; again, it goes on where each one stopped. */
+  api.post('/automation/:id/prepared-bugs', async (req, res) => {
+    const id = String(req.params.id);
+    const automation = store.getAutomation(id);
+    if (!automation) throw new HttpError(404, 'That run no longer exists');
+    if (automation.finishedAt === null) throw new HttpError(409, 'That run is still in progress');
+    if (automation.dryRun) throw new HttpError(409, 'A run in test mode creates nothing in Jira');
+    const { bugs } = bugsCreateSchema.parse(req.body);
+    const prepared = automation.details?.preparedBugs ?? [];
+    if (bugs.some((b) => !prepared[b.index])) throw new HttpError(400, 'That bug is not in the report');
+    const creds = store.getJiraCredentials();
+    if (!creds.site || !creds.email || !creds.token) throw new HttpError(400, 'Connect Jira (site, email and API token) in Types & settings first');
+    const guard = `bugs:${id}`;
+    if (posting.has(guard)) throw new HttpError(409, 'Those bugs are being created already');
+    posting.add(guard);
+    try {
+      // The tester's edits count only for a bug Jira does not have yet.
+      for (const edit of bugs) {
+        store.savePreparedBug(id, edit.index, (b) => (b.key ? b : { ...b, summary: edit.summary, assigneeAccountId: edit.assignee.accountId, assigneeName: edit.assignee.name }));
+      }
+      let sprint: Promise<{ id: number; name: string } | null> | null = null;
+      const findSprint = (): Promise<{ id: number; name: string } | null> =>
+        (sprint ??= activeSprint(creds, options.fetchImpl).catch((err: unknown) => {
+          log.warn('bug.sprint-failed', { error: err instanceof Error ? err.message : String(err) });
+          return null;
+        }));
+      for (const { index } of bugs) await createPreparedBug(id, index, findSprint);
+      res.json(store.getAutomation(id));
+    } finally {
+      posting.delete(guard);
+    }
+  });
+
+  // ── Slack: the Incoming Webhook for bug notices (a secret, like the Jira token) ────────────────
+  api.put('/slack', (req, res) => {
+    const { webhook } = slackConfigSchema.parse(req.body);
+    const slack = store.saveSlackWebhook(webhook);
+    log.info(webhook ? 'slack.saved' : 'slack.removed');
+    res.json(slack);
+  });
+
+  api.post('/slack/test', async (_req, res) => {
+    const text = lang() === 'en'
+      ? 'QA Dashboard: bug notices will arrive here, one line per bug you create from a report.'
+      : 'QA Dashboard: aquí llegarán los avisos de bugs, una línea por cada bug que crees desde un reporte.';
+    await postSlack(store.getSlackWebhook(), text, options.fetchImpl);
+    res.json({ ok: true });
   });
 
   /** QA assistant: answers about the app's data and proposes actions the user confirms. */

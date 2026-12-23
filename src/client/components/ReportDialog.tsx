@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { api } from '../api';
-import type { ActivityItem, Automation, JiraComment, JiraStep, Lang, ReportBug, ReportBugEdit, ReportModule, StepStatus, TestRun } from '../../shared/types';
+import { BUG_STEPS, type ActivityItem, type Automation, type BugStep, type JiraComment, type JiraStep, type Lang, type PreparedBug, type QaPerson, type ReportBug, type ReportBugEdit, type ReportModule, type StepStatus, type TestRun, type Verdict } from '../../shared/types';
+import { PersonPicker } from './PersonPicker';
 import { KIND_LABEL, VERDICT_TONE, elapsedMin, reportIn } from './Automations';
 import { Icon } from './icons';
 import { useModalDialog } from './ui';
@@ -91,6 +92,16 @@ const TEXT = {
     slackCopied: 'Aviso copiado: pégalo en Slack',
     slackNoAssignee: 'Aviso copiado sin el asignado: no se pudo leer de Jira',
     slackFailed: 'No se pudo copiar al portapapeles',
+    verdict: 'Veredicto', returnTo: 'Devolver el ticket a', reviewHint: 'Antes de publicar puedes cambiar el veredicto (cambia la línea del veredicto, el paso de transición y el resultado del registro) y a quién vuelve el ticket.',
+    wfTitle: 'Bugs a crear (PASSED W/F)',
+    wfHint: 'El orquestador re-reprodujo estos hallazgos y dejó el bug listo. Elige cuáles crear: cada uno se crea en el sprint activo, asignado, enlazado (Relates) a este ticket, con su GIF de Descargas, y se avisa con una línea en tu Slack.',
+    wfAssignee: 'Asignado a', wfDescription: 'Descripción', wfGif: (name: string) => `GIF: ${name}`, wfNoGif: 'Sin GIF',
+    wfRepro: (finding: string, repro: string) => [finding, repro].filter(Boolean).join(' · '),
+    wfPick: (summary: string) => `Crear «${summary}»`,
+    wfCreate: (n: number) => (n === 1 ? 'Crear 1 bug en Jira' : `Crear ${n} bugs en Jira`),
+    wfRetry: 'Reintentar los pasos pendientes', wfConfirm: '¿Crearlos en Jira?', wfCreating: 'Creando…',
+    wfStep: { create: 'Crear', description: 'Descripción', link: 'Enlace', gif: 'GIF', check: 'Verificación', slack: 'Slack' } as Record<BugStep, string>,
+    wfDone: 'hecho', wfFailed: 'falló', wfSkipped: 'omitido', wfPending: 'pendiente',
   },
   en: {
     status: { passed: 'Passed', failed: 'Failed', blocked: 'Blocked', skipped: 'Not tested' } as Record<StepStatus, string>,
@@ -149,6 +160,16 @@ const TEXT = {
     slackCopied: 'Notice copied: paste it in Slack',
     slackNoAssignee: 'Notice copied without the assignee: it could not be read from Jira',
     slackFailed: 'Could not copy to the clipboard',
+    verdict: 'Verdict', returnTo: 'Return the ticket to', reviewHint: 'Before publishing you can change the verdict (it changes the verdict line, the transition step and the run’s result) and who the ticket goes back to.',
+    wfTitle: 'Bugs to create (PASSED W/F)',
+    wfHint: 'The orchestrator re-reproduced these findings and left each bug ready. Pick which to create: each one is created in the active sprint, assigned, linked (Relates) to this ticket, with its GIF from Downloads, and announced with one line in your Slack.',
+    wfAssignee: 'Assigned to', wfDescription: 'Description', wfGif: (name: string) => `GIF: ${name}`, wfNoGif: 'No GIF',
+    wfRepro: (finding: string, repro: string) => [finding, repro].filter(Boolean).join(' · '),
+    wfPick: (summary: string) => `Create “${summary}”`,
+    wfCreate: (n: number) => (n === 1 ? 'Create 1 bug on Jira' : `Create ${n} bugs on Jira`),
+    wfRetry: 'Retry the pending steps', wfConfirm: 'Create them on Jira?', wfCreating: 'Creating…',
+    wfStep: { create: 'Create', description: 'Description', link: 'Link', gif: 'GIF', check: 'Read-back', slack: 'Slack' } as Record<BugStep, string>,
+    wfDone: 'done', wfFailed: 'failed', wfSkipped: 'skipped', wfPending: 'pending',
   },
 };
 type Text = typeof TEXT.es;
@@ -284,6 +305,22 @@ function JiraCommentBlock({ automation, comment, t, onUpdate, onError }: {
   };
   const pendingSteps = comment.steps.filter((s) => !s.done).length;
   const open = !comment.dismissed && (!comment.posted || pendingSteps > 0);
+  // The verdict and the developer can change until anything is published.
+  const reviewable = automation.kind === 'orchestrator' && !comment.posted && !comment.dismissed && !comment.steps.some((s) => s.done) && state === 'idle';
+  const assign = comment.steps.find((s): s is Extract<JiraStep, { op: 'assign' }> => s.op === 'assign' && s.key === comment.key);
+  const dev: QaPerson | null = assign ? { name: assign.name || assign.accountId, accountId: assign.accountId } : automation.approvals?.dev ?? null;
+  const [revising, setRevising] = useState(false);
+  const revise = async (verdict: Verdict, person: QaPerson | null): Promise<void> => {
+    setRevising(true);
+    try {
+      const updated = await api.reviseVerdict(automation.id, verdict, person, body);
+      setBody(updated.details?.jiraComment?.body ?? body);
+      onUpdate(updated);
+    } catch (error) {
+      onError(error);
+    }
+    setRevising(false);
+  };
   const status = comment.posted
     ? pendingSteps > 0 ? t.stepsLeft : comment.url ? t.jiraPosted : t.jiraPostedByClaude
     : comment.dismissed ? t.dismissed : comment.steps.length > 0 ? t.jiraPendingSteps : t.jiraPending;
@@ -304,6 +341,22 @@ function JiraCommentBlock({ automation, comment, t, onUpdate, onError }: {
             <> <a href={comment.url} target="_blank" rel="noopener noreferrer">{t.openComment}</a></>
           )}
         </p>
+        {reviewable && (
+          <div className="rep-review">
+            <label className="f">
+              {t.verdict}
+              <select
+                value={automation.verdict ?? ''}
+                disabled={revising}
+                onChange={(e) => void revise(e.target.value as Verdict, null)}
+              >
+                {(['PASSED', 'PASSED W/F', 'FAILED', 'BLOCKED'] as const).map((v) => <option key={v} value={v}>{v}</option>)}
+              </select>
+            </label>
+            <PersonPicker label={t.returnTo} person={dev} canSearch={!revising} onError={onError} onChange={(person) => void revise(automation.verdict ?? 'PASSED', person)} />
+            <p className="hint">{t.reviewHint}</p>
+          </div>
+        )}
         <textarea
           aria-label={t.jira(comment.key)}
           value={body}
@@ -375,6 +428,104 @@ function JiraSteps({ steps, t }: { steps: JiraStep[]; t: Text }) {
         })}
       </ol>
     </div>
+  );
+}
+
+/** A step still to do or to retry; a Slack notice skipped for lack of a webhook too. */
+const bugStepPending = (bug: PreparedBug, step: BugStep): boolean => {
+  const state = bug.steps[step];
+  return !state || state.status === 'failed' || (step === 'slack' && state.status === 'skipped');
+};
+
+/** PASSED W/F bugs the orchestrator prepared: the tester picks, edits and creates them on Jira. */
+function PreparedBugsBlock({ automation, bugs, t, onUpdate, onError }: {
+  automation: Automation; bugs: PreparedBug[]; t: Text; onUpdate: (a: Automation) => void; onError: (e: unknown) => void;
+}) {
+  const [draft, setDraft] = useState(() => bugs.map((b) => ({ include: !b.key, summary: b.summary, assignee: b.assigneeAccountId ? { name: b.assigneeName || b.assigneeAccountId, accountId: b.assigneeAccountId } : null as QaPerson | null })));
+  const [state, setState] = useState<'idle' | 'armed' | 'creating'>('idle');
+  const set = (i: number, change: Partial<(typeof draft)[number]>): void => setDraft((d) => d.map((x, j) => (j === i ? { ...x, ...change } : x)));
+  const toCreate = bugs.flatMap((b, i) => (!b.key && draft[i]?.include && draft[i].summary.trim() && draft[i].assignee ? [i] : []));
+  const toRetry = bugs.flatMap((b, i) => (b.key && BUG_STEPS.some((s) => bugStepPending(b, s)) ? [i] : []));
+  const send = [...toCreate, ...toRetry].sort((a, b) => a - b);
+  const go = async (): Promise<void> => {
+    if (state !== 'armed') {
+      setState('armed');
+      return;
+    }
+    setState('creating');
+    try {
+      onUpdate(await api.createPreparedBugs(automation.id, send.map((index) => {
+        const d = draft[index]!;
+        const b = bugs[index]!;
+        return { index, summary: (b.key ? b.summary : d.summary).trim(), assignee: d.assignee ?? { name: b.assigneeName, accountId: b.assigneeAccountId } };
+      })));
+    } catch (error) {
+      onError(error);
+    }
+    setState('idle');
+  };
+  const tone = (status: string | undefined): string => (status === 'done' ? 'ok' : status === 'failed' ? 'bad' : 'muted');
+  const word = (status: string | undefined): string => (status === 'done' ? t.wfDone : status === 'failed' ? t.wfFailed : status === 'skipped' ? t.wfSkipped : t.wfPending);
+  return (
+    <>
+      <h3 className="rep-h">{t.wfTitle} <span className="hint">({bugs.length})</span></h3>
+      <p className="hint">{t.wfHint}</p>
+      <div className="rep-wfbugs">
+        {bugs.map((b, i) => {
+          const d = draft[i]!;
+          return (
+            <div key={i} className="rep-wfbug">
+              <div className="rep-wfbug-head">
+                {b.key ? (
+                  <b>{b.key}</b>
+                ) : (
+                  <input type="checkbox" checked={d.include} aria-label={t.wfPick(b.summary)} onChange={(e) => set(i, { include: e.target.checked })} />
+                )}
+                {b.key ? (
+                  <span>{b.summary}</span>
+                ) : (
+                  <input type="text" value={d.summary} aria-label={`${t.bugTitle} ${i + 1}`} maxLength={255} onChange={(e) => set(i, { summary: e.target.value })} />
+                )}
+                <span className="hint">{t.wfRepro(b.finding, b.repro)}</span>
+              </div>
+              {b.key ? (
+                <p className="hint">{t.wfAssignee}: {b.assigneeName || b.assigneeAccountId}</p>
+              ) : (
+                <PersonPicker label={t.wfAssignee} person={d.assignee} canSearch onError={onError} onChange={(person) => set(i, { assignee: person })} />
+              )}
+              <p className="hint">{b.gifFile ? t.wfGif(b.gifFile) : t.wfNoGif}</p>
+              {b.descriptionMd && (
+                <details>
+                  <summary className="hint">{t.wfDescription}</summary>
+                  <pre>{b.descriptionMd}</pre>
+                </details>
+              )}
+              {Object.keys(b.steps).length > 0 && (
+                <ul className="rep-wfbug-steps">
+                  {BUG_STEPS.map((step) => {
+                    const s = b.steps[step];
+                    return (
+                      <li key={step} title={s?.note || undefined}>
+                        <span className={`status-pill tone-${tone(s?.status)}`}><i />{t.wfStep[step]}: {word(s?.status)}</span>
+                        {s?.note && <span className={s.status === 'failed' ? 'text-bad' : 'hint'}> {s.note}</span>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {send.length > 0 && (
+        <div className="rep-jira-actions">
+          <div className="spacer" />
+          <button type="button" className="btn small primary" disabled={state === 'creating'} onClick={() => void go()}>
+            {state === 'creating' ? t.wfCreating : state === 'armed' ? t.wfConfirm : toCreate.length > 0 ? t.wfCreate(toCreate.length) : t.wfRetry}
+          </button>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -693,6 +844,10 @@ export function ReportDialog({ automation: a, run, automations, onClose, onStop,
 
             {details?.jiraComment && !shared && (
               <JiraCommentBlock key={details.jiraComment.posted ? 'posted' : details.jiraComment.dismissed ? 'dismissed' : 'draft'} automation={a} comment={details.jiraComment} t={t} onUpdate={onUpdate} onError={onError} />
+            )}
+
+            {(details?.preparedBugs?.length ?? 0) > 0 && !shared && !a.dryRun && (
+              <PreparedBugsBlock automation={a} bugs={details!.preparedBugs!} t={t} onUpdate={onUpdate} onError={onError} />
             )}
 
             {activity.items.some((i) => i.kind !== 'start') && (

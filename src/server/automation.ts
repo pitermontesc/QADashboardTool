@@ -1,4 +1,4 @@
-import { isRegressionType, isSmokeType } from '../shared/orchestrator.js';
+import { VERDICT_TRANSITION, isRegressionType, isSmokeType, withCommentVerdict } from '../shared/orchestrator.js';
 import { toYmd } from '../shared/dates.js';
 import type { Automation, AutomationKind, JiraComment, JiraStep, Lang, QaPerson, Result, Settings, TestRunInput, Verdict } from '../shared/types.js';
 import type { AutomationResult } from './schemas.js';
@@ -115,6 +115,54 @@ export function handOffTcItems(comment: JiraComment, verdict: Verdict, executor:
   return added.length ? { ...comment, steps: [...comment.steps, ...added] } : comment;
 }
 
+const passes = (v: Verdict | null): boolean => v === 'PASSED' || v === 'PASSED W/F';
+const sameText = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * The QA comment once the tester changes the verdict or the developer before publishing (v1.44.0):
+ * the verdict line's icon and word, the ticket's transition (Passed QA 81, In Progress 21, Blocked 51)
+ * and its assignment to the developer. A verdict that no longer passes drops the steps that hand the
+ * [TC] items to the TC executor; one that passes now gets them (as when Claude reports).
+ */
+export function reviseComment(
+  comment: JiraComment, verdict: Verdict, dev: QaPerson | null, executor: QaPerson | null, earlier: Automation[], tcStatus: string,
+): JiraComment {
+  const { key } = comment;
+  const to = VERDICT_TRANSITION[verdict] ?? '';
+  let steps: JiraStep[] = comment.steps.map((s) => (s.op === 'transition' && s.key === key && to ? { ...s, to, error: '' } : s));
+  if (to && !steps.some((s) => s.op === 'transition' && s.key === key)) {
+    steps = [{ op: 'transition', key, to, done: false, result: '', error: '' }, ...steps];
+  }
+  if (dev) {
+    const assign = steps.findIndex((s) => s.op === 'assign' && s.key === key);
+    const step: JiraStep = { op: 'assign', key, accountId: dev.accountId, name: dev.name, done: false, result: '', error: '' };
+    if (assign >= 0) steps[assign] = step;
+    else {
+      const after = steps.findIndex((s) => s.op === 'transition' && s.key === key);
+      steps.splice(after + 1, 0, step);
+    }
+  }
+  if (!passes(verdict)) {
+    steps = steps.filter(
+      (s) => s.op === 'create' || s.key === key ||
+        !((s.op === 'transition' && sameText(s.to, tcStatus)) || (s.op === 'assign' && executor !== null && s.accountId === executor.accountId)),
+    );
+  }
+  const revised = { ...comment, body: withCommentVerdict(comment.body, verdict), steps };
+  return passes(verdict) ? handOffTcItems(revised, verdict, executor, earlier, tcStatus) : revised;
+}
+
+/** The test run of a run whose verdict changed: its result and, where the app wrote them, its title and notes. */
+export function runWithVerdict(run: TestRunInput, before: Verdict | null, verdict: Verdict): TestRunInput {
+  const was = before ?? '';
+  return {
+    ...run,
+    result: RESULT_BY_VERDICT[verdict],
+    title: was && run.title.endsWith(` · ${was}`) ? `${run.title.slice(0, -was.length)}${verdict}` : run.title,
+    notes: was ? run.notes.replace(new RegExp(`^(Veredicto|Verdict) ${was.replace(/[/]/g, '\\/')}\\.`), `$1 ${verdict}.`) : run.notes,
+  };
+}
+
 export const VERDICTS_BY_KIND: Record<AutomationKind, Verdict[]> = {
   smoke: ['GO', 'GO W/C', 'NO-GO', 'BLOCKED'],
   regression: ['GO', 'GO W/C', 'NO-GO', 'BLOCKED'],
@@ -122,6 +170,27 @@ export const VERDICTS_BY_KIND: Record<AutomationKind, Verdict[]> = {
 };
 const DETAILS_SHAPE =
   '{build, notes, modules: [{name, status, minutes, notes, steps: [{name, status, notes}]}], bugs: [{title, severity, key, link, module}], jiraComment: {key, body, posted, steps}}';
+/** The orchestrator also returns the PASSED W/F bugs A8 prepared (v1.44.0). */
+const ORCHESTRATOR_DETAILS_SHAPE = DETAILS_SHAPE.replace(
+  /\}$/,
+  ', preparedBugs: [{finding, repro, summary, assigneeAccountId, assigneeName, descriptionMd, gifFile, sourceKey}]}',
+);
+
+/** What the orchestrator does with PASSED W/F bugs in a run from the dashboard: prepares them, the tester creates them. */
+const PREPARED_BUGS = {
+  en:
+    ' PASSED W/F BUGS: with a PASSED W/F verdict, run A8 on every High, Medium and Low finding (never an Observation) without asking which ones,' +
+    ' and put in details.preparedBugs one payload per finding A8 re-reproduced (none for a finding that did not reproduce):' +
+    ' finding (F-n), repro (CONFIRMED (n/n) or INTERMITTENT (n/m)), summary, assigneeAccountId and assigneeName (the developer to return the ticket to),' +
+    ' descriptionMd (the full Markdown description), gifFile (the GIF file name in the Downloads folder, no path) and sourceKey (the ticket).' +
+    ' Do not create those bugs and do not send their Slack notice: the tester picks and creates them from the dashboard, which sends the notice.',
+  es:
+    ' BUGS DE PASSED W/F: con veredicto PASSED W/F, corre A8 sobre cada hallazgo High, Medium y Low (nunca una Observation) sin preguntar cuales,' +
+    ' y pon en details.preparedBugs un payload por hallazgo que A8 re-reprodujo (ninguno para un hallazgo que no se reprodujo):' +
+    ' finding (F-n), repro (CONFIRMED (n/n) o INTERMITTENT (n/m)), summary, assigneeAccountId y assigneeName (el developer al que se devuelve el ticket),' +
+    ' descriptionMd (la descripcion completa en Markdown), gifFile (el nombre del GIF en la carpeta Descargas, sin ruta) y sourceKey (el ticket).' +
+    ' No crees esos bugs ni mandes su aviso de Slack: el tester los elige y los crea desde el dashboard, que manda el aviso.',
+} as const;
 
 /**
  * Instruction appended to Claude's prompt so that, when it finishes, it reports the
@@ -133,15 +202,18 @@ export function reportInstruction(kind: AutomationKind, port: number, id: string
   // It goes in the path, not as ?key=: an unquoted "?" is a glob in zsh and would break Claude's curl.
   const url = `http://127.0.0.1:${port}/api/automation/${id}/result${reportKey ? `/${reportKey}` : ''}`;
   const verdicts = VERDICTS_BY_KIND[kind];
+  const shape = kind === 'orchestrator' ? ORCHESTRATOR_DETAILS_SHAPE : DETAILS_SHAPE;
+  const bugs = kind === 'orchestrator' ? PREPARED_BUGS[lang] : '';
   if (lang === 'en') {
     return (
       ` -- You are running unattended in the background: nobody will answer questions, so decide with the skill's own criteria and keep going, and note any decision you made in details.notes.` +
       ` When you finish, report the result to the QA Dashboard with a JSON POST (header Content-Type: application/json) to ${url}` +
       ` with the fields verdict (${verdicts.slice(0, -1).join(', ')} or BLOCKED; use BLOCKED if it could not be tested, for example no browser or no access${verdicts.includes('GO W/C') ? '; GO W/C is GO WITH CAVEATS: nothing failed, but warnings or skipped areas need a look before the release, so never send it as GO' : ''}), passed, failed, blocked, bugs and minutes (numbers), summary (short summary), link (URL of the report, test run, epic or comment, if any)` +
-      ` and details, the full QA report: ${DETAILS_SHAPE}` +
+      ` and details, the full QA report: ${shape}` +
       ` with one module per tested area and every executed step; status is passed, failed, blocked or skipped, and a module that works but has a caveat to review (a WARN) is warning, never passed: the dashboard compares each module with the previous run on the same site.` +
       ` If a bug you find is already in Jira (for example, it was found before on another site), put its existing key and link in the bug instead of reporting it as new: the dashboard counts a bug with the same key once.` +
       ` If you write a QA comment for Jira, put it in details.jiraComment (key of the ticket, body in Markdown, posted true only if you published it); if the Jira tool asks for approval or fails, do not try another way: the dashboard publishes it with one click.` +
+      bugs +
       ` Write summary and details in English.`
     );
   }
@@ -149,10 +221,11 @@ export function reportInstruction(kind: AutomationKind, port: number, id: string
     ` -- Corres sin supervision en segundo plano: nadie respondera preguntas, asi que decide con el criterio del skill y continua, y anota en details.notes las decisiones que tomaste.` +
     ` Al terminar, reporta el resultado al QA Dashboard con un POST JSON (cabecera Content-Type: application/json) a ${url}` +
     ` con los campos verdict (${verdicts.slice(0, -1).join(', ')} o BLOCKED; usa BLOCKED si no se pudo probar, por ejemplo sin navegador o sin acceso${verdicts.includes('GO W/C') ? '; GO W/C es GO WITH CAVEATS: nada fallo, pero hay avisos o areas saltadas que revisar antes del release, asi que nunca lo mandes como GO' : ''}), passed, failed, blocked, bugs y minutes (numeros), summary (resumen corto), link (URL del reporte, test run, epic o comentario, si hay)` +
-    ` y details, el reporte QA completo: ${DETAILS_SHAPE}` +
+    ` y details, el reporte QA completo: ${shape}` +
     ` con un modulo por area probada y cada paso ejecutado; status es passed, failed, blocked o skipped, y un modulo que funciona pero tiene un aviso que revisar (un WARN) es warning, nunca passed: el dashboard compara cada modulo con la corrida anterior del mismo sitio.` +
     ` Si un bug que encuentras ya existe en Jira (por ejemplo, se encontro antes en otro sitio), pon su key y su link en el bug en vez de reportarlo como nuevo: el dashboard cuenta una sola vez los bugs con la misma key.` +
     ` Si redactas un comentario de QA para Jira, ponlo en details.jiraComment (key del ticket, body en Markdown, posted true solo si lo publicaste); si la herramienta de Jira pide aprobacion o falla, no lo intentes por otra via: el dashboard lo publica con un clic.` +
+    bugs +
     ` Escribe summary y details en espanol.`
   );
 }

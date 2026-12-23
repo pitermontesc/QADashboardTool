@@ -5,6 +5,8 @@ import path from 'node:path';
 import type { AutomationKind, JiraState, QaConfig, SetupCheck, SetupState, SetupStatus, SkillCheck } from '../shared/types.js';
 import { RUNS_DIR, claudeBinary, cleanEnv } from './claudeRunner.js';
 import { PROFILE_FILE, readQaProfile } from './profile.js';
+import { compareVersions } from './updates.js';
+import { MIN_QA_PLUGIN } from '../shared/orchestrator.js';
 
 /** What was found on this Mac; `null` where it could not be checked. */
 export interface SetupFacts {
@@ -16,7 +18,16 @@ export interface SetupFacts {
   /** JMeter, for the performance scripts of the Scenarios view (v1.31.0). */
   jmeter: boolean | null;
   profile: { status: 'ok'; tester: string } | { status: 'missing' | 'invalid' };
+  /**
+   * The avm-qa-skills plugin Claude Code has (v1.44.0): its version (null if it does not say), or not
+   * installed; null when it could not be checked.
+   */
+  qaPlugin: { installed: boolean; version: string | null } | null;
 }
+
+/** The plugin whose skills the app runs. */
+export const QA_PLUGIN = 'avm-qa-skills';
+export { MIN_QA_PLUGIN };
 
 export interface InstalledSkill {
   /** As it is typed after the slash: `avm-qa-skills:avm-qa-orchestrator` or `my-skill`. */
@@ -40,6 +51,7 @@ export const readyFacts = (skills: string[] = []): SetupFacts => ({
   chrome: true,
   jmeter: true,
   profile: { status: 'ok', tester: 'QA' },
+  qaPlugin: { installed: true, version: MIN_QA_PLUGIN },
 });
 
 /** `claude auth status` prints JSON even when signed out (and then exits with 1). */
@@ -63,6 +75,36 @@ export function parsePluginList(stdout: string): { name: string; dir: string }[]
   } catch {
     return null;
   }
+}
+
+/** A plugin's version from its manifest (`.claude-plugin/plugin.json`); null if it cannot be read. */
+function manifestVersion(dir: string): string | null {
+  try {
+    const { version } = JSON.parse(readFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), 'utf8')) as { version?: unknown };
+    return typeof version === 'string' && /^\d+\.\d+\.\d+/.test(version) ? version : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The avm-qa-skills plugin in `claude plugin list --json`: its version as the list gives it, or else from
+ * the manifest in its install folder; null when the list cannot be read.
+ */
+export function qaPluginOf(stdout: string, readManifest: (dir: string) => string | null = manifestVersion): SetupFacts['qaPlugin'] {
+  let list: unknown;
+  try {
+    list = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(list)) return null;
+  const entry = (list as { id?: unknown; enabled?: unknown; version?: unknown; installPath?: unknown }[]).find(
+    (p) => typeof p.id === 'string' && p.id.split('@')[0] === QA_PLUGIN && p.enabled !== false,
+  );
+  if (!entry) return { installed: false, version: null };
+  const listed = typeof entry.version === 'string' && /^\d+\.\d+\.\d+/.test(entry.version) ? entry.version : null;
+  return { installed: true, version: listed ?? (typeof entry.installPath === 'string' ? readManifest(entry.installPath) : null) };
 }
 
 /** The skills in a folder of skill folders: each one's `name:` in its SKILL.md, or its folder's name. */
@@ -147,6 +189,7 @@ export function setupState(facts: SetupFacts, qa: QaConfig, jira: JiraState, ren
       required: true,
       detail: (missingSkills.length ? missingSkills : skills).map((s) => skillOf(s.name)).join(', '),
     },
+    qaPluginCheck(facts.qaPlugin),
     { id: 'chrome', status: status(facts.chrome), required: false, detail: '' },
     { id: 'profile', status: facts.profile.status, required: false, detail: facts.profile.status === 'ok' ? facts.profile.tester : '' },
     { id: 'jira', status: jira.connection === 'connected' ? 'ok' : 'missing', required: false, detail: jira.site.replace(/^https?:\/\//, '') },
@@ -154,6 +197,16 @@ export function setupState(facts: SetupFacts, qa: QaConfig, jira: JiraState, ren
     { id: 'jmeter', status: status(facts.jmeter), required: false, detail: '' },
   ];
   return { checkedAt, ready: checks.every((c) => !c.required || c.status !== 'missing'), checks, skills };
+}
+
+/**
+ * Whether the avm-qa-skills plugin is recent enough: an older one is a warning (`invalid`, detail = its
+ * version), never a blocker; one that is not installed or does not say its version is `unknown`.
+ */
+export function qaPluginCheck(plugin: SetupFacts['qaPlugin']): SetupCheck {
+  const check = (status: SetupStatus, detail = ''): SetupCheck => ({ id: 'plugin', status, required: false, detail });
+  if (!plugin?.installed || !plugin.version) return check('unknown');
+  return compareVersions(plugin.version, MIN_QA_PLUGIN) < 0 ? check('invalid', plugin.version) : check('ok', plugin.version);
 }
 
 /**
@@ -206,7 +259,7 @@ function jmeterInstalled(): Promise<boolean> {
 export const probeSetup = async (profileFile = PROFILE_FILE): Promise<SetupFacts> => {
   const bin = claudeBinary();
   const base = { chrome: chromeConnected(), jmeter: await jmeterInstalled(), profile: profileFacts(profileFile) };
-  if (!bin) return { claude: null, loggedIn: null, skills: null, ...base };
+  if (!bin) return { claude: null, loggedIn: null, skills: null, qaPlugin: null, ...base };
   mkdirSync(RUNS_DIR, { recursive: true });
   const [version, auth, plugins] = await Promise.all([
     claudeOutput(bin, ['--version']),
@@ -218,6 +271,7 @@ export const probeSetup = async (profileFile = PROFILE_FILE): Promise<SetupFacts
     claude: { version: /\d+\.\d+\.\d+/.exec(version)?.[0] ?? (version.trim() || '?') },
     loggedIn: parseAuthStatus(auth),
     skills: list && installedSkills(list),
+    qaPlugin: qaPluginOf(plugins),
     ...base,
   };
 };

@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { toYmd } from '../shared/dates';
 import type {
-  AppState, AssistantAction, Automation, Backup, JiraConfigInput, JiraTicket, Lang, QueueItem, Settings, TestRun, TestRunInput, Theme, TeamMember,
+  AppState, ApprovalDefaults, AssistantAction, Automation, Backup, JiraConfigInput, JiraTicket, Lang, QueueItem, Settings, TestRun, TestRunInput, TesterApprovals, Theme, TeamMember,
 } from '../shared/types';
 import { applyTheme, nextTheme } from './theme';
 import { LANGUAGES } from '../shared/types';
 import { LangProvider, systemLang } from './i18n';
 import { api, isQueued, type LaunchResult } from './api';
 import { Dashboard } from './components/Dashboard';
-import { canOrchestrate, findSite } from '../shared/orchestrator';
+import { canOrchestrate, cleanApprovalText, defaultApprovals, findSite, siteForStatus } from '../shared/orchestrator';
+import { LaunchApprovalsDialog } from './components/LaunchApprovals';
 import { JIRA_AUTO_REFRESH_MIN } from './components/Dashboard';
 import { RegressionDialog } from './components/RegressionDialog';
 import { ValidateAllDialog } from './components/Queue';
@@ -176,6 +177,8 @@ export function App() {
   const [launching, setLaunching] = useState<string | null>(null);
   const [regressionOpen, setRegressionOpen] = useState(false);
   const [validateOpen, setValidateOpen] = useState(false);
+  /** Ticket whose approvals dialog is open, before the orchestrator is launched on it. */
+  const [approvalFor, setApprovalFor] = useState<{ key: string; full: boolean } | null>(null);
   /** Automation whose QA report is open (read from state so it updates live). */
   const [reportId, setReportId] = useState<string | null>(null);
   /** A teammate's report opened from the team view (read only). */
@@ -584,9 +587,13 @@ export function App() {
       return false;
     }
   };
-  const queueTickets = async (keys: string[]): Promise<boolean> => {
+  const queueTickets = async (keys: string[], approvals: ApprovalDefaults | null = null): Promise<boolean> => {
     let next: AppState | null = null;
-    const ok = await applyQueue(async () => (next = await api.queueTickets(keys)));
+    const ok = await applyQueue(async () => (next = await api.queueTickets(keys, approvals)));
+    if (ok && approvals) {
+      const kept = { data: approvals.data, settingNote: cleanApprovalText(approvals.settingNote), other: cleanApprovalText(approvals.other) };
+      update((s) => ({ ...s, settings: { ...s.settings, launchApprovals: kept } }));
+    }
     if (ok && next) {
       // The first ticket of each free site starts at once: say how many started and how many wait.
       const { automations, queue } = next as AppState;
@@ -597,10 +604,10 @@ export function App() {
     return ok;
   };
 
-  const runOrchestrator = async (ticket: JiraTicket, fullCoverage = false): Promise<boolean> => {
+  const runOrchestrator = async (ticket: JiraTicket, fullCoverage = false, approvals: TesterApprovals | null = null): Promise<boolean> => {
     setLaunching(fullCoverage ? `full:${ticket.key}` : ticket.key);
     try {
-      await afterLaunch(await api.runOrchestrator(ticket.key, fullCoverage), t.orchestratorOpened(ticket.key), ticket.key);
+      await afterLaunch(await api.runOrchestrator(ticket.key, fullCoverage, approvals), t.orchestratorOpened(ticket.key), ticket.key);
       return true;
     } catch (err) {
       notify((err as Error).message, 'error');
@@ -697,8 +704,11 @@ export function App() {
         case 'run_regression':
           return await runRegression(action.run);
         case 'run_orchestrator': {
+          // Like the ticket's button: the tester gives the approvals first, in the dialog.
           const ticket = state.jira.tickets.find((tk) => tk.key === action.key);
-          return ticket ? await runOrchestrator(ticket) : false;
+          if (!ticket) return false;
+          setApprovalFor({ key: ticket.key, full: false });
+          return true;
         }
         case 'create_run': {
           const saved = await api.createRun(action.run);
@@ -798,7 +808,7 @@ export function App() {
             jiraLoading={jiraLoading}
             onRefreshJira={refreshJira}
             onTicket={newFromTicket}
-            onOrchestrate={runOrchestrator}
+            onOrchestrate={(ticket, full) => setApprovalFor({ key: ticket.key, full: full === true })}
             launching={launching}
             onRegression={() => setRegressionOpen(true)}
             onValidateAll={() => setValidateOpen(true)}
@@ -860,6 +870,7 @@ export function App() {
             onRestore={restoreBackup}
             onCheckSetup={checkSetup}
             onSetup={(setup) => patch({ setup })}
+            onSlack={(slack) => patch({ slack })}
             onCheckUpdates={checkUpdates}
             onNotice={notify}
             onError={notifyError}
@@ -881,6 +892,31 @@ export function App() {
         <AssistantPanel state={state} messages={chat} setMessages={setChat} onClose={() => setAssistantOpen(false)} onAction={doAssistantAction} />
       )}
       {validateOpen && <ValidateAllDialog state={state} onConfirm={queueTickets} onClose={() => setValidateOpen(false)} />}
+      {approvalFor && (() => {
+        const ticket = state.jira.tickets.find((tk) => tk.key === approvalFor.key);
+        const site = ticket && siteForStatus(ticket.status, state.settings.qa);
+        if (!ticket || !site) return null;
+        return (
+          <LaunchApprovalsDialog
+            key={`${approvalFor.full ? 'full:' : ''}${ticket.key}`}
+            ticket={ticket}
+            site={site}
+            qa={state.settings.qa}
+            fullCoverage={approvalFor.full}
+            defaults={state.settings.launchApprovals ?? defaultApprovals()}
+            jiraConnected={state.jira.connection === 'connected'}
+            setup={state.setup}
+            onLaunch={async (approvals) => {
+              const ok = await runOrchestrator(ticket, approvalFor.full, approvals);
+              // The server kept the choices as the next defaults.
+              if (ok) update((s) => ({ ...s, settings: { ...s.settings, launchApprovals: { data: approvals.data, settingNote: cleanApprovalText(approvals.settingNote), other: cleanApprovalText(approvals.other) } } }));
+              return ok;
+            }}
+            onClose={() => setApprovalFor(null)}
+            onError={fail}
+          />
+        );
+      })()}
       {regressionOpen && <RegressionDialog qa={state.settings.qa} onLaunch={runRegression} onClose={() => setRegressionOpen(false)} />}
       {report && (
         <ReportDialog

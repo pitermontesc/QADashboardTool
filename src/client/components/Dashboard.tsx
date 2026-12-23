@@ -52,7 +52,7 @@ const TEXT = {
     noRuns: 'Sin registros',
     logTest: 'Registrar test',
     openInJira: (key: string) => `Abrir ${key} en Jira`,
-    orchestratorTitle: (cmd: string) => `Corre Claude Code en segundo plano: ${cmd}`,
+    orchestratorTitle: (cmd: string) => `Primero pide tus aprobaciones; luego corre Claude Code en segundo plano: ${cmd}`,
     openingTerminal: 'Iniciando…',
     running: 'En curso',
     runningFor: (what: string, min: number) => `En curso · ${what} · ${min} min`,
@@ -130,7 +130,7 @@ const TEXT = {
     noRuns: 'No runs',
     logTest: 'Log test',
     openInJira: (key: string) => `Open ${key} in Jira`,
-    orchestratorTitle: (cmd: string) => `Runs Claude Code in the background: ${cmd}`,
+    orchestratorTitle: (cmd: string) => `Asks for your approvals first, then runs Claude Code in the background: ${cmd}`,
     openingTerminal: 'Starting…',
     running: 'Running',
     runningFor: (what: string, min: number) => `Running · ${what} · ${min} min`,
@@ -310,6 +310,8 @@ interface TicketsProps {
   automations: Automation[];
   onOpenReport: (automation: Automation) => void;
   qa: AppState['settings']['qa'];
+  /** The approvals the dialog starts from, for the buttons' tooltips. */
+  launchApprovals: AppState['settings']['launchApprovals'] | undefined;
   queue: QueueItem[];
   /** What teammates are doing on tickets (team folder). */
   claims: TicketClaim[];
@@ -321,7 +323,7 @@ interface TicketsProps {
 
 /** Jira tickets as cards: the usual starting point for logging a test. */
 function JiraTickets({
-  jira, loading, ticketBase, perTicket, onRefresh, onTicket, onOrchestrate, launching, onOpenSettings, automations, onOpenReport, qa, queue, claims, validateCount, onValidateAll, t,
+  jira, loading, ticketBase, perTicket, onRefresh, onTicket, onOrchestrate, launching, onOpenSettings, automations, onOpenReport, qa, launchApprovals, queue, claims, validateCount, onValidateAll, t,
 }: TicketsProps) {
   const lang = useLang();
   const now = useNow();
@@ -420,7 +422,7 @@ function JiraTickets({
             };
             // The buttons only show for a ready ticket that is neither running nor queued, so the site is known.
             const command = (full: boolean): string =>
-              site ? orchestratorCommand(ticket.key, site, qa, full) : `${qa.skills.orchestrator} ${ticket.key}`;
+              site ? orchestratorCommand(ticket.key, site, qa, full, launchApprovals ? { ...launchApprovals, dev: null } : null) : `${qa.skills.orchestrator} ${ticket.key}`;
             return (
               <div key={ticket.key} className={`tk${ready || active ? ' has-run' : ''}${active ? ' is-running' : ''}`}>
                 <button
@@ -659,6 +661,7 @@ export function Dashboard({
         automations={state.automations}
         onOpenReport={onOpenReport}
         qa={settings.qa}
+        launchApprovals={settings.launchApprovals}
         queue={state.queue.items}
         claims={state.team.claims}
         validateCount={ticketsToValidate(state).length}

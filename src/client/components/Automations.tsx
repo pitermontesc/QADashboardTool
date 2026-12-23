@@ -25,7 +25,8 @@ export function reportIn(a: Automation, lang: Lang): { summary: string; details:
   const translation = a.translations[lang];
   if (!translation) return { summary: a.summary, details: a.details, pending: a.summary !== '' || a.details !== null };
   // The Jira comment is never translated: always the original.
-  const details = translation.details && a.details ? { ...translation.details, jiraComment: a.details.jiraComment } : a.details;
+  // Nor are the prepared bugs, which change as the tester creates them.
+  const details = translation.details && a.details ? { ...translation.details, jiraComment: a.details.jiraComment, preparedBugs: a.details.preparedBugs ?? [] } : a.details;
   return { summary: translation.summary || a.summary, details, pending: false };
 }
 

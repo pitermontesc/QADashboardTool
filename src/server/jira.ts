@@ -376,3 +376,90 @@ export async function setDescription(creds: JiraCredentials, key: string, markdo
 export async function linkIssues(creds: JiraCredentials, type: string, from: string, to: string, fetchImpl: typeof fetch = fetch): Promise<void> {
   await write(creds, fetchImpl, 'POST', '/rest/api/2/issueLink', { type: { name: type }, inwardIssue: { key: from }, outwardIssue: { key: to } });
 }
+
+/** The active sprint of the connected board, for a new bug's sprint field (customfield_10020); null if it has none. */
+export async function activeSprint(creds: JiraCredentials, fetchImpl: typeof fetch = fetch): Promise<{ id: number; name: string } | null> {
+  const board = creds.board ? parseJiraBoardUrl(creds.board) : null;
+  if (!board) return null;
+  const page = await write<{ values?: Array<{ id?: number; name?: string; originBoardId?: number }> }>(
+    creds, fetchImpl, 'GET', `/rest/agile/1.0/board/${board.boardId}/sprint?state=active`,
+  );
+  const sprint = (page.values ?? []).find((s) => typeof s.id === 'number' && (s.originBoardId === undefined || s.originBoardId === board.boardId))
+    ?? (page.values ?? []).find((s) => typeof s.id === 'number');
+  return sprint ? { id: sprint.id!, name: sprint.name ?? '' } : null;
+}
+
+/** Attachment names an issue has. */
+export async function attachmentNames(creds: JiraCredentials, key: string, fetchImpl: typeof fetch = fetch): Promise<string[]> {
+  const issue = await write<{ fields?: { attachment?: Array<{ filename?: string }> | null } }>(creds, fetchImpl, 'GET', `${issuePath(key)}?fields=attachment`);
+  return (issue.fields?.attachment ?? []).flatMap((a) => (a.filename ? [a.filename] : []));
+}
+
+/** Attaches a file (multipart, as the REST API v3 asks, with the XSRF check off). */
+export async function attachFile(creds: JiraCredentials, key: string, name: string, data: Uint8Array<ArrayBuffer>, type: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  const { site, auth } = connection(creds);
+  const form = new FormData();
+  form.append('file', new Blob([data], { type }), name);
+  let response: Response;
+  try {
+    response = await fetchImpl(`${site}/rest/api/3/issue/${encodeURIComponent(key)}/attachments`, {
+      method: 'POST',
+      headers: { Authorization: auth, Accept: 'application/json', 'X-Atlassian-Token': 'no-check' },
+      body: form,
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch {
+    throw new HttpError(502, 'Could not connect to Jira (check the site and your connection)');
+  }
+  if (response.ok) return;
+  const body = (await response.json().catch(() => ({}))) as { errorMessage?: string; errorMessages?: string[] };
+  const detail = [body.errorMessage, ...(body.errorMessages ?? [])].filter(Boolean).join('; ');
+  if (response.status === 401) throw new HttpError(502, 'Jira rejected the credentials (check the email and API token)');
+  throw new HttpError(502, `Jira responded ${response.status}${detail ? `: ${detail}` : ''}`);
+}
+
+/** A created issue as Jira has it now: to check the bug before announcing it. */
+export interface IssueReadBack {
+  summary: string;
+  assignee: string;
+  linked: string[];
+  attachments: string[];
+  sprint: boolean;
+}
+
+export async function readBackIssue(creds: JiraCredentials, key: string, fetchImpl: typeof fetch = fetch): Promise<IssueReadBack> {
+  type Link = { inwardIssue?: { key?: string }; outwardIssue?: { key?: string } };
+  const issue = await write<{
+    fields?: {
+      summary?: string; assignee?: { accountId?: string } | null; issuelinks?: Link[] | null;
+      attachment?: Array<{ filename?: string }> | null; customfield_10020?: unknown;
+    };
+  }>(creds, fetchImpl, 'GET', `${issuePath(key)}?fields=summary,assignee,issuelinks,attachment,customfield_10020`);
+  const f = issue.fields ?? {};
+  return {
+    summary: f.summary ?? '',
+    assignee: f.assignee?.accountId ?? '',
+    linked: (f.issuelinks ?? []).flatMap((l) => [l.inwardIssue?.key, l.outwardIssue?.key].filter((k): k is string => !!k)),
+    attachments: (f.attachment ?? []).flatMap((a) => (a.filename ? [a.filename] : [])),
+    sprint: Array.isArray(f.customfield_10020) ? f.customfield_10020.length > 0 : f.customfield_10020 != null,
+  };
+}
+
+/**
+ * Who to give the ticket back to, before the dashboard assigns it to the tester: its assignee now, or,
+ * if it is already the tester's, the person it was taken from (the latest change of assignee to them).
+ */
+export async function ticketDeveloper(creds: JiraCredentials, key: string, tester: string, fetchImpl: typeof fetch = fetch): Promise<{ dev: QaPerson | null; source: 'assignee' | 'changelog' | 'none' }> {
+  type Item = { field?: string; fieldId?: string; from?: string | null; fromString?: string | null; to?: string | null };
+  const issue = await write<{ fields?: { assignee?: { accountId?: string; displayName?: string } | null }; changelog?: { histories?: Array<{ created?: string; items?: Item[] }> } }>(
+    creds, fetchImpl, 'GET', `${issuePath(key)}?fields=assignee&expand=changelog`,
+  );
+  const now = issue.fields?.assignee;
+  if (now?.accountId && now.accountId !== tester) return { dev: { accountId: now.accountId, name: now.displayName?.trim() || now.accountId }, source: 'assignee' };
+  const changes = (issue.changelog?.histories ?? [])
+    .flatMap((h) => (h.items ?? []).filter((i) => (i.fieldId ?? i.field) === 'assignee').map((i) => ({ at: toTime(h.created) ?? 0, ...i })))
+    .filter((i) => i.to === tester && i.from && i.from !== tester)
+    .sort((a, b) => b.at - a.at);
+  const last = changes[0];
+  return last?.from ? { dev: { accountId: last.from, name: last.fromString?.trim() || last.from }, source: 'changelog' } : { dev: null, source: 'none' };
+}

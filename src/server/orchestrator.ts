@@ -1,5 +1,5 @@
 import { findSite, isTestRunRef, isTicketKey, orchestratorCommand, regressionCommand, smokeCommand } from '../shared/orchestrator.js';
-import type { QaConfig, QaSite } from '../shared/types.js';
+import type { QaConfig, QaSite, TesterApprovals } from '../shared/types.js';
 import { HttpError } from './errors.js';
 
 /*
@@ -12,9 +12,9 @@ export const orList = (items: string[]): string =>
   items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} or ${items.at(-1)}`;
 
 /** QA orchestrator on a ticket, on the site its Jira status maps to; with full coverage, every agent of the skill runs whatever the ticket size. */
-export function orchestratorPrompt(key: string, site: QaSite, qa: QaConfig, extra = '', fullCoverage = false): string {
+export function orchestratorPrompt(key: string, site: QaSite, qa: QaConfig, extra = '', fullCoverage = false, approvals: TesterApprovals | null = null): string {
   if (!isTicketKey(key)) throw new HttpError(400, `Invalid ticket: ${key}`);
-  return `${orchestratorCommand(key, site, qa, fullCoverage)}${extra}`;
+  return `${orchestratorCommand(key, site, qa, fullCoverage, approvals)}${extra}`;
 }
 
 /** Regression runner; without a test run, the skill creates one (in test mode it reads the most recent one). */

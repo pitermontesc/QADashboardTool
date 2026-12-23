@@ -225,6 +225,7 @@ function details(def: ReportDef, lang: Lang, jiraComment: AutomationDetails['jir
   return {
     build: def.build,
     notes: def.notes[lang],
+    preparedBugs: [],
     modules: def.modules.map(
       (m): ReportModule => ({
         name: m.name[lang],
@@ -297,7 +298,7 @@ function seededAutomation(
   const automation: Automation = {
     id: randomUUID(), kind, target, env, title: automationTitle(kind, target, lang, extra.subject, extra.dryRun), startedAt,
     finishedAt: startedAt + minutes * 60_000, verdict, summary: summary[lang], link: extra.link ?? '',
-    details: def ? details(def, lang, extra.jiraComment ?? null) : null, runId: null, pid: null, logFile: '', lang,
+    details: def ? details(def, lang, extra.jiraComment ?? null) : null, runId: null, pid: null, logFile: '', lang, approvals: null,
     translations: { [other]: { summary: summary[other], details: def ? details(def, other) : null } satisfies ReportTranslation },
     dryRun: extra.dryRun ?? false,
     fullCoverage: false,

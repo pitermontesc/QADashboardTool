@@ -82,12 +82,14 @@ describe('Teammates\' tickets in the app', () => {
     fireEvent.click(within(luis).getByRole('button', { name: 'Ejecutar orquestador QA' }));
     expect(await running()).toEqual([]);
     fireEvent.click(within(luis).getByRole('button', { name: '¿Lanzar igual?' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Lanzar' }));
     await expect.poll(running).toEqual(['AVM-12']);
   });
 
   it('a ticket a teammate already validated launches with one click; the second click is only for running or queued', async () => {
     render(<App />);
     fireEvent.click(within(await card('AVM-13')).getByRole('button', { name: 'Ejecutar orquestador QA' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Lanzar' }));
     await expect.poll(running).toEqual(['AVM-13']);
   });
 
@@ -95,7 +97,7 @@ describe('Teammates\' tickets in the app', () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Validar todos (4)' }));
     const dialog = await screen.findByRole('dialog');
-    const checked = Object.fromEntries(within(dialog).getAllByRole<HTMLInputElement>('checkbox').map((c) => [c.getAttribute('aria-label'), c.checked]));
+    const checked = Object.fromEntries([...dialog.querySelectorAll<HTMLInputElement>('.queue-list input[type=checkbox]')].map((c) => [c.getAttribute('aria-label'), c.checked]));
     expect(checked).toEqual({ 'AVM-13': false, 'AVM-11': true, 'AVM-12': false, 'AVM-15': false });
     expect(within(dialog).getByText(/Los tickets que alguien del equipo está validando, tiene en cola o ya validó quedan sin marcar/)).toBeTruthy();
     const row = within(dialog).getByRole('checkbox', { name: 'AVM-12' }).closest('li')!;

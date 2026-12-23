@@ -3,12 +3,14 @@ import type { Lang, SetupCheck, SetupCheckId, SetupState } from '../../shared/ty
 import { copyText } from '../clipboard';
 import { useLang, useText } from '../i18n';
 import { Icon } from './icons';
+import { MIN_QA_PLUGIN } from '../../shared/orchestrator';
 
 /** Commands a tester copies into Terminal (or into Claude Code, for the plugin). */
 const COMMANDS: Partial<Record<SetupCheckId, string>> = {
   claude: 'curl -fsSL https://claude.ai/install.sh | bash',
   login: 'claude auth login',
   skills: '/plugin install avm-qa-skills@claudeai-organization-library',
+  plugin: '/plugin install avm-qa-skills@claudeai-organization-library',
   chrome: 'claude --chrome',
   jmeter: 'brew install jmeter',
 };
@@ -26,7 +28,7 @@ const TEXT = {
     copy: 'Copiar', copied: 'Comando copiado', copyFailed: 'No se pudo copiar: selecciona el comando y cópialo',
     status: { ok: 'Listo', required: 'Falta', advice: 'Recomendado', invalid: 'Revisar', unknown: 'Sin comprobar' },
     label: {
-      claude: 'Claude Code instalado', login: 'Sesión iniciada en Claude Code', skills: 'Skills de QA',
+      claude: 'Claude Code instalado', login: 'Sesión iniciada en Claude Code', skills: 'Skills de QA', plugin: 'Versión del plugin avm-qa-skills',
       chrome: 'Claude in Chrome conectado', profile: 'Perfil QA', jira: 'Jira conectado',
       jmeter: 'JMeter (performance)',
     } as Record<SetupCheckId, string>,
@@ -34,6 +36,7 @@ const TEXT = {
       claude: (d: string) => `Versión ${d}.`,
       login: () => 'Las ejecuciones usan tu cuenta y tu plan.',
       skills: (d: string) => `Claude Code tiene ${d}.`,
+      plugin: (d: string) => `Versión ${d}: lee las aprobaciones que das antes de lanzar y devuelve los bugs de PASSED W/F para crearlos desde el reporte.`,
       chrome: () => 'Conectado a Claude Code. Antes de lanzar, inicia sesión con tu usuario en los sitios de prueba.',
       profile: (d: string) => `Las skills asignan tickets y firman reportes a nombre de ${d}.`,
       jira: (d: string) => `Conectado a ${d}.`,
@@ -44,6 +47,7 @@ const TEXT = {
       login: () => 'En Terminal, inicia sesión con tu cuenta de la organización. Las ejecuciones usan tu plan.',
       skills: (d: string) =>
         `Falta ${d}. Instala el plugin avm-qa-skills desde la biblioteca de la organización (claude.ai → Personalizar → Plugins) o con este comando dentro de Claude Code. Si usas otras skills, escribe su nombre exacto en Sitios y skills.`,
+      plugin: () => '',
       chrome: () =>
         'Instala la extensión Claude in Chrome, inicia sesión con tu cuenta y conéctala a Claude Code corriendo este comando una vez en Terminal. Sin el navegador, las ejecuciones terminan en BLOCKED.',
       profile: () =>
@@ -53,7 +57,13 @@ const TEXT = {
         'Solo para los scripts de performance de los Escenarios: las ejecuciones con Claude no lo necesitan. Instálalo con Homebrew (brew.sh) corriendo este comando en Terminal; trae Java.',
     } as Record<SetupCheckId, (detail: string) => string>,
     invalid: 'El perfil no tiene tu nombre y accountId: complétalo más abajo, en Mi perfil QA.',
-    unknown: { claude: '', login: 'Se comprueba cuando Claude Code esté instalado.', skills: 'Se comprueba cuando Claude Code esté instalado.', chrome: 'Solo se comprueba en macOS.', profile: '', jira: '', jmeter: '' } as Record<SetupCheckId, string>,
+    pluginOld: (version: string, min: string) =>
+      `Tienes la ${version} y la app necesita la ${min} o más nueva: sin ella, el orquestador vuelve a preguntar lo que aprobaste antes de lanzar (y como nadie responde, deja esos flujos sin probar) y no devuelve los bugs de PASSED W/F. Actualízalo desde la biblioteca de la organización (claude.ai → Personalizar → Plugins) o con este comando dentro de Claude Code. Las ejecuciones no se bloquean.`,
+    unknown: {
+      claude: '', login: 'Se comprueba cuando Claude Code esté instalado.', skills: 'Se comprueba cuando Claude Code esté instalado.',
+      plugin: 'No se pudo leer la versión del plugin avm-qa-skills (o las skills vienen de otra copia). La app necesita la 2.5.0 o más nueva.',
+      chrome: 'Solo se comprueba en macOS.', profile: '', jira: '', jmeter: '',
+    } as Record<SetupCheckId, string>,
     renamed: (from: string, to: string) => `Nombre ajustado al que tiene Claude Code: ${from} → ${to}`,
     banner: (what: string) => `No se pueden lanzar ejecuciones con Claude: falta ${what}.`,
     bannerWhat: { claude: 'instalar Claude Code', login: 'iniciar sesión en Claude Code', skills: 'instalar las skills de QA' } as Partial<Record<SetupCheckId, string>>,
@@ -72,7 +82,7 @@ const TEXT = {
     copy: 'Copy', copied: 'Command copied', copyFailed: 'Could not copy: select the command and copy it',
     status: { ok: 'Ready', required: 'Missing', advice: 'Recommended', invalid: 'Check it', unknown: 'Not checked' },
     label: {
-      claude: 'Claude Code installed', login: 'Signed in to Claude Code', skills: 'QA skills',
+      claude: 'Claude Code installed', login: 'Signed in to Claude Code', skills: 'QA skills', plugin: 'avm-qa-skills plugin version',
       chrome: 'Claude in Chrome connected', profile: 'QA profile', jira: 'Jira connected',
       jmeter: 'JMeter (performance)',
     } as Record<SetupCheckId, string>,
@@ -80,6 +90,7 @@ const TEXT = {
       claude: (d: string) => `Version ${d}.`,
       login: () => 'Runs use your account and your plan.',
       skills: (d: string) => `Claude Code has ${d}.`,
+      plugin: (d: string) => `Version ${d}: it reads the approvals you give before launching and returns the PASSED W/F bugs to create from the report.`,
       chrome: () => 'Connected to Claude Code. Before launching, sign in with your user on the test sites.',
       profile: (d: string) => `The skills assign tickets and sign reports as ${d}.`,
       jira: (d: string) => `Connected to ${d}.`,
@@ -90,6 +101,7 @@ const TEXT = {
       login: () => 'In Terminal, sign in with your organization account. Runs use your plan.',
       skills: (d: string) =>
         `${d} is missing. Install the avm-qa-skills plugin from the organization library (claude.ai → Customize → Plugins) or with this command inside Claude Code. If you use other skills, type their exact name in Sites & skills.`,
+      plugin: () => '',
       chrome: () =>
         'Install the Claude in Chrome extension, sign in with your account and connect it to Claude Code by running this command once in Terminal. Without the browser, runs end in BLOCKED.',
       profile: () =>
@@ -99,7 +111,13 @@ const TEXT = {
         'Only for the performance scripts of the Scenarios: runs with Claude do not need it. Install it with Homebrew (brew.sh) by running this command in Terminal; it brings Java.',
     } as Record<SetupCheckId, (detail: string) => string>,
     invalid: 'The profile lacks your name and accountId: fill it in below, in My QA profile.',
-    unknown: { claude: '', login: 'Checked once Claude Code is installed.', skills: 'Checked once Claude Code is installed.', chrome: 'Only checked on macOS.', profile: '', jira: '', jmeter: '' } as Record<SetupCheckId, string>,
+    pluginOld: (version: string, min: string) =>
+      `You have ${version} and the app needs ${min} or newer: without it, the orchestrator asks again what you approved before launching (and, with nobody to answer, leaves those flows untested) and does not return the PASSED W/F bugs. Update it from the organization library (claude.ai → Customize → Plugins) or with this command inside Claude Code. Runs are not blocked.`,
+    unknown: {
+      claude: '', login: 'Checked once Claude Code is installed.', skills: 'Checked once Claude Code is installed.',
+      plugin: 'The version of the avm-qa-skills plugin could not be read (or the skills come from another copy). The app needs 2.5.0 or newer.',
+      chrome: 'Only checked on macOS.', profile: '', jira: '', jmeter: '',
+    } as Record<SetupCheckId, string>,
     renamed: (from: string, to: string) => `Name switched to the one Claude Code has: ${from} → ${to}`,
     banner: (what: string) => `Runs with Claude cannot launch: you need to ${what}.`,
     bannerWhat: { claude: 'install Claude Code', login: 'sign in to Claude Code', skills: 'install the QA skills' } as Partial<Record<SetupCheckId, string>>,
@@ -119,7 +137,7 @@ const badge = (check: SetupCheck, t: Text): { text: string; tone: 'ok' | 'bad' |
 
 const explain = (check: SetupCheck, t: Text): string => {
   if (check.status === 'ok') return t.ok[check.id](check.detail);
-  if (check.status === 'invalid') return t.invalid;
+  if (check.status === 'invalid') return check.id === 'plugin' ? t.pluginOld(check.detail, MIN_QA_PLUGIN) : t.invalid;
   if (check.status === 'unknown') return t.unknown[check.id];
   return t.fix[check.id](check.detail);
 };
@@ -171,7 +189,7 @@ export function SetupCard({ setup, onCheck, onNotice, onError }: SetupCardProps)
           <ul className="setup-list" aria-label={t.title}>
             {setup.checks.map((check) => {
               const b = badge(check, t);
-              const command = check.status === 'missing' ? COMMANDS[check.id] : undefined;
+              const command = check.status === 'missing' || (check.id === 'plugin' && check.status === 'invalid') ? COMMANDS[check.id] : undefined;
               return (
                 <li key={check.id} className={`setup-row ${b.tone}`}>
                   <span className={`setup-icon ${b.tone}`} aria-hidden="true">
