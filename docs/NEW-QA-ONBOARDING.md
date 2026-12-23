@@ -4,7 +4,7 @@ For another team member to use QA Dashboard and the AVM QA skills with their own
 
 ## 1. The person inviting
 
-- [ ] **Skills published in the organization.** The `avm-qa-skills` 2.0.0 plugin (it includes the orchestrator) is already in the organization library and is not tied to anyone: each QA uses their own profile. Send them the link: <https://claude.ai/customize/plugins/plugin_01W7CGiL5o3doWhowWcddeqT>.
+- [ ] **Skills published in the organization.** The `avm-qa-skills` 2.3.0 plugin (it includes the orchestrator) is already in the organization library and is not tied to anyone: each QA uses their own profile. Send them the link: <https://claude.ai/customize/plugins/plugin_01W7CGiL5o3doWhowWcddeqT>.
 - [ ] **App.** Send them the [latest release](https://github.com/pitermontesc/QADashboardTool/releases/latest): the `arm64` installer for an Apple Silicon Mac, `x64` for an Intel Mac.
 - [ ] **User guide.** Share the published guide from its **Share** menu. The app and the guide are available in English and Spanish.
 - [ ] **Information they will need:**
