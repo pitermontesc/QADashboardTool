@@ -18,6 +18,7 @@ The UI can be switched between English and Spanish (see [Language: English or Sp
 3. [Connect Jira](#3-connect-jira)
 4. [Log a test from a ticket](#4-log-a-test-from-a-ticket)
    - [Validate a ticket with the QA orchestrator](#validate-a-ticket-with-the-qa-orchestrator)
+   - [Skills and agents behind each button](#skills-and-agents-behind-each-button)
    - [Full coverage: every orchestrator agent](#full-coverage-every-orchestrator-agent)
    - [Validate all tickets: the run queue](#validate-all-tickets-the-run-queue)
 5. [Log a test without a ticket (Smoke, Regression…)](#5-log-a-test-without-a-ticket-smoke-regression)
@@ -256,23 +257,71 @@ Requirements and limits:
 - The button appears only on **On Develop** or **On Staging** tickets. If the ticket changed status in Jira, click **Refresh from Jira** first; the app does not launch the orchestrator for a ticket that is no longer in those statuses.
 - **One run at a time per site.** Two runs on the same site share Chrome, the test users and the data, so they would get in each other's way. If the site is busy (another ticket, a smoke test or the regression is running there), the ticket waits in that site's queue: the app says **AVM-7057 queued on its site (position 1)**, the card shows **Queued · #1**, and it starts on its own when the site is free. QA and STG are separate: a ticket on QA and one on STG run at the same time.
 
+### Skills and agents behind each button
+
+Every Claude run is a Claude Code skill of the `avm-qa-skills` plugin (2.4.0 or later for everything below). The test type of the run it logs comes from the button:
+
+| Button | Test type | Skill | What it does |
+| --- | --- | --- | --- |
+| **▷ Run QA orchestrator** / **Full** (ticket card) | Functional | `/avm-qa-skills:avm-qa-orchestrator` | Validates one ticket with a team of agents and ends in PASSED, PASSED W/F, FAILED or BLOCKED |
+| **▷ Smoke on QA / STG** | Smoke | `/avm-qa-skills:avm-smoke-tester` | Quick post-deploy check of 22 areas, happy path only, GO / GO W/C / NO-GO |
+| **▷ Run regression** | Regression | `/avm-qa-skills:avm-regression-runner` | Executes a testomat.io test run against staging; creates the run with `avm-test-run-creator` when you leave it empty |
+
+The other skills of the plugin are not behind a button. The orchestrator calls some of them, and you can use any of them in Claude Code or in a Claude chat:
+
+| Skill | What it does |
+| --- | --- |
+| `avm-edge-case-tester` | For your manual session: give it a ticket or a screen ("edge cases de AVM-1234") and it builds a risk-ranked checklist from the AVM edge-case catalog, runs in the browser the cases that change no data, and leaves the rest as a checklist for you. It posts nothing to Jira. |
+| `avm-qa-validator` | Validates a ticket without the agent team (a TC author, a validator and a reporter) |
+| `avm-tc-creator` / `avm-tc-board-sync` | Test cases in testomat.io, and their `[TC]` items on the QA board through their lifecycle up to the TC executor |
+| `avm-bug-reporter` | Writes a bug in the team's format, headed by its reproduction verdict, and creates it in Jira after your OK |
+| `avm-test-run-creator` | Creates the testomat.io manual run of the regression suite |
+
+**The agents of a Functional run.** The orchestrator does not test by itself: it leads these agents, chooses which ones run (see the next section) and decides the verdict.
+
+| Agent | What it does | Model |
+| --- | --- | --- |
+| A0 Queue watcher | Finds tickets in On Develop when the run names none | Haiku |
+| A1 Analyst | Audits the acceptance criteria: gaps, contradictions and settings that can mask the fix | Sonnet (Opus on large tickets) |
+| A2 Strategist | Builds the test plan: negative, boundary, reload, permission and Spanish flows, not only the happy path | Opus |
+| A3 Impact reviewer | Looks for other screens and modules the change touches | Sonnet |
+| A4 Executors | Run the plan's flows in Chrome with PIT test data | Sonnet |
+| A5 Regression runner | Re-checks the neighbouring areas | Sonnet |
+| **A9 Edge-case explorer** | Attacks the edges the criteria do not spell out: limits, decimals and commas, special characters, double click, refresh or Back in the middle of a save, two tabs on the same record, closed or deleted records, dates, roles. It runs the safe ones and leaves a **guide for manual testing** with what a person should still try and why | Sonnet |
+| A6 Automation TC author | Writes automation-ready TCs in testomat.io and their `[TC]` items | Sonnet |
+| A7 Bug reporter | Reproduces each failure again and drafts the bug | Sonnet |
+| A8 PASSED W/F bug filer | On PASSED W/F, reproduces again the findings you choose, records a GIF and prepares each bug; you get one Slack line per bug created | Sonnet |
+
+**Edge cases and manual testing.** A9 does not replace your manual session; it makes it sharper. In the report, its executed cases appear in the results with `E-` ids, and **Edge cases for manual testing** lists, ranked, what is still worth trying by hand: cases that need another user, a setting change, a real printer or email, a visual judgment or a long wait. On small (S) tickets A9 does not open the browser and only writes that guide. A9 and `avm-edge-case-tester` use the same catalog of edge cases.
+
+**Models stay current on their own.** The skill names each agent's model by its family (Haiku, Sonnet, Opus), never a fixed version, so every run uses the newest model of that family (today Haiku 5.5, Sonnet 5.5 and Opus 5.5) without updating the plugin. The report shows the model each agent ran on and its tokens.
+
+**To get the most out of a Functional run:**
+
+- **Read the plan at the gate.** The strategist's plan decides what gets tested; a case missing there is never run later.
+- **Click Full** for a small ticket that touches something sensitive: every agent works, A9 included in the browser, with nothing merged or skipped.
+- **Try it without writing anything.** In Claude Code, ask the orchestrator for a *dry run*: it works as usual, but leaves the Jira and testomat.io writes as drafts in the run folder.
+- **What each agent did** is in `REPORT.md`, in `~/qa-dashboard-runs/outputs/avm-orch/<TICKET>/<date-time>/`.
+
+The app itself also asks Claude (Haiku) to translate reports and scenarios to the app's language; that needs no skill.
+
 ### Full coverage: every orchestrator agent
 
-The orchestrator is a team of agents: an analyst who audits the acceptance criteria, a strategist who adds negative, boundary and permission flows to the plan, an impact reviewer who looks beyond the ticket, executors in the browser, a regression runner, an author of automation TCs and a bug reporter. **It does not always call all of them.** It first sizes the ticket and runs only the agents that size needs:
+The orchestrator is a team of agents: an analyst who audits the acceptance criteria, a strategist who adds negative, boundary and permission flows to the plan, an impact reviewer who looks beyond the ticket, executors in the browser, a regression runner, an edge-case explorer, an author of automation TCs and the bug reporters (see [Skills and agents behind each button](#skills-and-agents-behind-each-button)). **It does not always call all of them.** It first sizes the ticket and runs only the agents that size needs:
 
 | Size | Ticket | Agents that run |
 | --- | --- | --- |
-| **S** | A bug or a fix, up to 5 criteria, one screen | Analysis and plan in one agent, **one** executor that also runs the regression checks, the TC author when the verdict is in, and the bug reporter only if something failed. The impact review is skipped (with the reason in the report). |
-| **M** | A story with 6 to 19 criteria, or several screens | Every agent: analyst and impact in parallel, strategist, executors, regression runner, TC author and bug reporter. |
+| **S** | A bug or a fix, up to 5 criteria, one screen | Analysis and plan in one agent, **one** executor that also runs the regression checks, the edge-case guide for manual testing (without opening the browser), the TC author when the verdict is in, and the bug reporter only if something failed. The impact review is skipped (with the reason in the report). |
+| **M** | A story with 6 to 19 criteria, or several screens | Every agent: analyst and impact in parallel, strategist, executors, regression runner, edge-case explorer, TC author and bug reporter. |
 | **L** | 20 criteria or more | Scoping first, then the chosen part as an M. |
 
-Most tickets are S, so a normal run usually shows one or two agents at work. To run the whole team on any ticket, click **Full** on its card instead of **Run QA orchestrator**. The prompt then asks the skill for full coverage: the full M pipeline whatever the size, the regression runner as its own agent, the TC author (drafts in the run folder when publishing needs an approval nobody can give in the background) and the bug reporter for every failure. An agent that cannot run is marked blocked in the report with the reason, never skipped in silence.
+Most tickets are S, so a normal run usually shows one or two agents at work. To run the whole team on any ticket, click **Full** on its card instead of **Run QA orchestrator**. The prompt then asks the skill for full coverage: the full M pipeline whatever the size, the regression runner as its own agent, the edge-case explorer in the browser with its guide for manual testing, the TC author (drafts in the run folder when publishing needs an approval nobody can give in the background) and the bug reporter for every failure. An agent that cannot run is marked blocked in the report with the reason, never skipped in silence.
 
 **Which one do I click?** Both buttons launch the same orchestrator on the ticket; what changes is how many agents work:
 
 | Ticket | Run QA orchestrator | Full |
 | --- | --- | --- |
-| **S** | The small team from the table above, in about 1 hour. | The whole team: a real impact review, a separate strategist and the regression runner as its own agent. Slower, and more tokens. |
+| **S** | The small team from the table above, in about 1 hour. | The whole team: a real impact review, a separate strategist, the regression runner as its own agent and the edge-case explorer in the browser. Slower, and more tokens. |
 | **M** | The whole team. | Almost the same, but no agent may be merged or skipped to save time. |
 | **L** | Scoping by tiers first; nothing touches the app until you pick one. | Runs the tier with the most coverage. |
 

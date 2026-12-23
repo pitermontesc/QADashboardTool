@@ -100,6 +100,7 @@ export const REGRESSION_DRY_RUN =
 export const ORCHESTRATOR_FULL_COVERAGE =
   ' -- FULL COVERAGE: the tester asks for full coverage. Whatever size the ticket is, run the full M pipeline with every agent:' +
   ' A1 analyst and A3 impact reviewer in parallel, A2 strategist, A4 executors, A5 regression runner as its own agent,' +
+  ' A9 edge-case explorer in execute mode (with its guide for manual testing),' +
   ' A6 automation TC author (drafts in the run folder when a write needs approval) and A7 bug reporter for every FAIL.' +
   ' On an L ticket, run the tier with the most coverage. Do not merge or skip an agent to save time; if one cannot run,' +
   ' mark it blocked in run.json with the reason and say it in the report.';

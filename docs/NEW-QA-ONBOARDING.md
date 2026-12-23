@@ -4,13 +4,14 @@ For another team member to use QA Dashboard and the AVM QA skills with their own
 
 ## 1. The person inviting
 
-- [ ] **Skills published in the organization.** The `avm-qa-skills` 2.3.0 plugin (it includes the orchestrator) is already in the organization library and is not tied to anyone: each QA uses their own profile. Send them the link: <https://claude.ai/customize/plugins/plugin_01W7CGiL5o3doWhowWcddeqT>.
+- [ ] **Skills published in the organization.** The `avm-qa-skills` plugin, 2.4.0 or later (it includes the orchestrator with its edge-case explorer and PASSED W/F bug filer), is already in the organization library and is not tied to anyone: each QA uses their own profile. Send them the link: <https://claude.ai/customize/plugins/plugin_01W7CGiL5o3doWhowWcddeqT>.
 - [ ] **App.** Send them the [latest release](https://github.com/pitermontesc/QADashboardTool/releases/latest): the `arm64` installer for an Apple Silicon Mac, `x64` for an Intel Mac.
 - [ ] **User guide.** Share the published guide from its **Share** menu. The app and the guide are available in English and Spanish.
 - [ ] **Information they will need:**
   - the link to the team's Jira board;
   - who runs the TCs when a ticket passes QA (the "TC executor", currently Paulo Sanchez), with their Jira accountId;
   - the QA and STG test users they can use;
+  - the user guide's section **Skills and agents behind each button**, so they know which skill and agents each button runs.
   - the team's shared folder for the **Team** view (for example `QA Team` in a Google Drive shared drive), shared with them.
 
 ## 2. The new QA, on their Mac
@@ -25,6 +26,21 @@ For another team member to use QA Dashboard and the AVM QA skills with their own
   - in Claude Code: add the organization library under `/plugin` → **Marketplaces** and run `/plugin install avm-qa-skills@claudeai-organization-library`.
 
   Check with `/skills` in Claude Code that `avm-qa-orchestrator`, `avm-smoke-tester`, `avm-regression-runner`, `avm-qa-validator` and the rest are listed. The app checks it too, in **Types & settings → Set up this Mac**.
+
+  What each skill does:
+
+  | Skill | When it runs |
+  | --- | --- |
+  | `avm-qa-orchestrator` | **Run QA orchestrator** / **Full** on a ticket: validates it with a team of agents (analyst, strategist, impact, executors, regression, edge-case explorer, TC author, bug reporters) |
+  | `avm-smoke-tester` | **Smoke on QA / STG**: happy path after a deploy, GO / NO-GO |
+  | `avm-regression-runner` | **Run regression**: a testomat.io test run against staging |
+  | `avm-test-run-creator` | The regression, when no test run is given |
+  | `avm-tc-creator`, `avm-tc-board-sync` | The orchestrator, to write the TCs and their `[TC]` items |
+  | `avm-bug-reporter` | The orchestrator, or you: a bug with its reproduction verdict |
+  | `avm-qa-validator` | You, in Claude Code: the simpler validation with three agents |
+  | `avm-edge-case-tester` | You, for your manual session: edge cases of a ticket or screen, the safe ones run, the rest as a checklist |
+
+  What each one does, which button uses it and the orchestrator's agents are in the user guide (**Skills and agents behind each button**).
 - [ ] **JMeter, for performance scripts** (recommended). In Terminal: `brew install jmeter` (needs [Homebrew](https://brew.sh); it brings Java). Only the performance scripts of the **Scenarios** view need it; **Types & settings → Set up this Mac** says whether it is installed. The scripts are in the private `avm-perf` repository (the `performance/` folder of this project): ask for access, then `git clone --recurse-submodules` this repository. To check a scenario from the app (**Check with 1 user**), also write a test user in `performance/work-orders/users.csv`, like the `users.csv.example` next to it; that file never leaves your Mac.
 - [ ] **Atlassian connector in Claude.** Connect it in claude.ai → Connectors. If the organization requires approval to post to Jira, Claude cannot comment from a background run; the app keeps the comment ready to post in one click.
 
