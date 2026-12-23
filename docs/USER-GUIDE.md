@@ -542,7 +542,8 @@ The **Scenarios** view (`⌘5`) keeps the critical and main flows of the app und
 - Open a scenario to see the result: first whether every call answers, then each call with its time against the limit, the failing ones first with what they answered. **Slow** marks a call that went over the limit at least once. The limit is the one in the scenario's **SLA** ("p95 < 5 s"), or 2 s if it names none.
 ![An open scenario: the 3 calls answer and one is slow, with its times against the limit, what the user does and the data for the performance test](img/28-scenario-result.png)
 
-- **Against baseline** compares the median with what the call took when the scenario was captured. **Similar** means a difference under 20% or 50 ms: with so few samples it says nothing.
+- **Against baseline** compares the median with the call's baseline: what it took in the browser when the scenario was captured or, for a call the capture did not time, the median of an earlier 1-user check. Write scenarios are compared too. **Similar** means a difference under 20% or 50 ms: with so few samples it says nothing. A call with no baseline shows **—** (the two Keycloak sign-in form steps have none).
+- The check takes the baselines from the scenario files in `performance/tools/scenarios/`, not from the app. When you change a call's baseline in a scenario, change it in its file in the private repository too, or the next check still compares against the old one.
 - **Before the first check** you need three things. The app says which one is missing:
   1. JMeter (see [Set up this Mac](#set-up-this-mac)).
   2. The `performance/` folder, from the private repository. The app looks for it in the project it was built in and in `QADashboardTool` or `avm-perf` inside your home, Downloads or Documents folder.
