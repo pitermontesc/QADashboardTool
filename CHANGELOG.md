@@ -4,6 +4,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **The Performance card says which scenarios Check all leaves out.** The count of checked scenarios includes the ones that write, but the button never runs them, so the card showed "29 of 29 scenarios checked" next to "Check all 27". Now, when some scenarios write, the card adds a line such as "2 write data: check them one by one, in Scenarios", and the button says "Check 27" instead of "Check all 27".
+
 ## [1.44.0] - 2026-12-23
 
 ### Added

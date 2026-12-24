@@ -8,7 +8,7 @@ import type { PerfStatus } from '../src/shared/perf';
 import type { Lang, PerfCall, PerfState, Scenario, TestRun } from '../src/shared/types';
 
 /**
- * Contract (v1.36.0, dashboard; v1.39.0: a scenario that writes counts, but Check all leaves it out): the Performance card counts the scenarios by how they answer, lists the ones
+ * Contract (v1.36.0, dashboard; v1.39.0: a scenario that writes counts, but Check all leaves it out; v1.44.1: the card says so, and the button no longer says all): the Performance card counts the scenarios by how they answer, lists the ones
  * that need a look, checks them all and leads to Scenarios. It is not there until some scenario can be checked.
  * When the Performance suite is highlighted, its card says how the checks went and has the button instead.
  */
@@ -75,6 +75,15 @@ describe('Performance among the highlighted suites', () => {
     expect(container.textContent).toContain('Last logged run: Load test with 25 users Failed');
   });
 
+  it('counts the ones that write among the checked, says they are left out, and the button no longer says all', () => {
+    const writes = { w1: check('w1'), w2: check('w2') };
+    const { container, onCheck } = showMajor({ ...perf, checks: { ...perf.checks, ...writes } }, undefined, [...items, item('w1', { kind: 'write' }), item('w2', { kind: 'write' })]);
+    expect(container.textContent).toContain('5 of 6 scenarios checked');
+    expect(container.textContent).toContain('2 write data: check them one by one, in Scenarios');
+    fireEvent.click(screen.getByRole('button', { name: /^Check 4 / }));
+    expect(onCheck).toHaveBeenCalledWith(['good', 'slow', 'broken', 'new']);
+  });
+
   it('then the card below has no second button', () => {
     render(<LangProvider value="en"><PerfCard items={items} perf={perf} onCheck={() => undefined} onOpen={() => undefined} canCheck={false} /></LangProvider>);
     expect(screen.queryByRole('button', { name: /^Check all/ })).toBeNull();
@@ -117,8 +126,14 @@ describe('Performance on the dashboard', () => {
   it('counts a scenario that writes as one to check, but Check all leaves it out: it is confirmed one by one', () => {
     const { onCheck } = show(perf, [...items, item('writes', { kind: 'write' })]);
     expect(screen.getByText(/5 of 6 scenarios can be checked with 1 user/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /^Check all 4/ }));
+    expect(screen.getByText('1 writes data: check it by itself, in Scenarios')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Check all/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Check 4 / }));
     expect(onCheck).toHaveBeenCalledWith(['good', 'slow', 'broken', 'new']);
+    cleanup();
+    show(perf, [...items, item('w1', { kind: 'write' }), item('w2', { kind: 'write' })], 'es');
+    expect(screen.getByText('2 escriben datos: se comprueban uno por uno, en Escenarios')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Comprobar 4 / })).toBeTruthy();
   });
 
   it('is not there when no scenario can be checked', () => {

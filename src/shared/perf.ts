@@ -1,7 +1,7 @@
 import { PERF_SLA_MS, perfPlan, perfWrites } from './scenarios.js';
 import type { PerfCall, PerfCheck, PerfProblem, PerfState, Scenario } from './types.js';
 
-/** What the last 1-user check of a scenario says; `none` when the app cannot check it (no script, or it writes). */
+/** What the last 1-user check of a scenario says; `none` when the app cannot check it (no finished script). */
 export type PerfStatus = 'fail' | 'slow' | 'problem' | 'ok' | 'unchecked' | 'none';
 
 /** Problems of this Mac, of the test user or of the environment: every other check would hit them too, so they end the round. */
@@ -92,6 +92,8 @@ export interface PerfOverview {
   attention: { scenario: Scenario; summary: PerfSummary }[];
   /** Scenarios a "Check all" would add: checkable, reading only, and neither running nor waiting. */
   ready: { id: string; plan: string }[];
+  /** Checkable scenarios whose script writes: "Check all" leaves them out, they are checked one by one. */
+  writing: number;
   /** When the last check ended; null when there is none. */
   lastAt: number | null;
 }
@@ -108,6 +110,7 @@ export function perfOverview(items: readonly Scenario[], perf: PerfState | undef
     attention: all.filter(({ summary }) => rank(summary.status) >= 0)
       .sort((a, b) => rank(a.summary.status) - rank(b.summary.status) || (b.summary.worstMs ?? 0) - (a.summary.worstMs ?? 0)),
     ready: all.flatMap(({ scenario: { id }, summary: { plan, writes } }) => (plan && !writes && perf && perf.running?.scenarioId !== id && !perf.waiting.includes(id) ? [{ id, plan }] : [])),
+    writing: all.filter(({ summary: { plan, writes } }) => plan && writes).length,
     lastAt: times.length ? Math.max(...times) : null,
   };
 }

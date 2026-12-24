@@ -30,7 +30,9 @@ const TEXT = {
     more: (n: number) => `y ${n} más`,
     never: 'Todavía no se ha comprobado ningún escenario.',
     allOk: 'Todos los escenarios comprobados responden a tiempo.',
-    checkAll: (n: number) => (n === 1 ? 'Comprobar 1 escenario' : `Comprobar los ${n}`), about: (min: number) => `~${min} min`,
+    checkAll: (n: number, writing: number) => (writing > 0 ? `Comprobar ${n}` : n === 1 ? 'Comprobar 1 escenario' : `Comprobar los ${n}`),
+    writing: (n: number) => (n === 1 ? '1 escribe datos: se comprueba aparte, en Escenarios' : `${n} escriben datos: se comprueban uno por uno, en Escenarios`),
+    about: (min: number) => `~${min} min`,
     checkAllTitle: 'Uno tras otro, con 1 usuario. Solo lee: deja fuera los que escriben. Se puede detener.',
     running: (n: number, total: number) => (total > 1 ? `Comprobando ${n} de ${total}` : 'Comprobando'),
     seeProgress: 'Ver el progreso en Escenarios',
@@ -51,7 +53,9 @@ const TEXT = {
     more: (n: number) => `and ${n} more`,
     never: 'No scenario has been checked yet.',
     allOk: 'Every scenario checked answers in time.',
-    checkAll: (n: number) => (n === 1 ? 'Check 1 scenario' : `Check all ${n}`), about: (min: number) => `~${min} min`,
+    checkAll: (n: number, writing: number) => (writing > 0 ? `Check ${n}` : n === 1 ? 'Check 1 scenario' : `Check all ${n}`),
+    writing: (n: number) => (n === 1 ? '1 writes data: check it by itself, in Scenarios' : `${n} write data: check them one by one, in Scenarios`),
+    about: (min: number) => `~${min} min`,
     checkAllTitle: 'One after another, with 1 user. It only reads: the ones that write are left out. You can stop it.',
     running: (n: number, total: number) => (total > 1 ? `Checking ${n} of ${total}` : 'Checking'),
     seeProgress: 'See the progress in Scenarios',
@@ -74,7 +78,7 @@ interface PerfProps {
 export const hasPerf = (items: readonly Scenario[], perf: PerfState | undefined): boolean => !!perf && items.some((s) => perfPlan(s) !== null);
 
 /** Checks every scenario that can be; while they run, how far it is. */
-function CheckAll({ items, perf, ready, onCheck, onOpen, className = '' }: Omit<PerfProps, 'perf'> & { perf: PerfState; ready: PerfOverview['ready']; className?: string }) {
+function CheckAll({ items, perf, ready, writing, onCheck, onOpen, className = '' }: Omit<PerfProps, 'perf'> & { perf: PerfState; ready: PerfOverview['ready']; writing: number; className?: string }) {
   const t = useText(TEXT);
   const now = useNow(perf.running ? 1000 : undefined);
   const plans = new Map(items.map((s) => [s.id, perfPlan(s)]));
@@ -85,7 +89,7 @@ function CheckAll({ items, perf, ready, onCheck, onOpen, className = '' }: Omit<
     </button>
   ) : (
     <button className={`btn ${className}`} title={t.checkAllTitle} onClick={() => onCheck(ready.map((r) => r.id))}>
-      <Icon name="gauge" size={14} /> {t.checkAll(ready.length)} <span className="scn-about">{t.about(perfMinutes(ready.map((r) => r.plan)))}</span>
+      <Icon name="gauge" size={14} /> {t.checkAll(ready.length, writing)} <span className="scn-about">{t.about(perfMinutes(ready.map((r) => r.plan)))}</span>
     </button>
   );
 }
@@ -98,7 +102,7 @@ export function PerfMajor({ type, last, items, perf, onCheck, onOpen }: Omit<Per
   const lang = useLang();
   const t = useText(TEXT);
   const now = useNow();
-  const { counts, ready, lastAt } = useMemo(() => perfOverview(items, perf), [items, perf]);
+  const { counts, ready, writing, lastAt } = useMemo(() => perfOverview(items, perf), [items, perf]);
   const worst = (['fail', 'problem', 'slow', 'ok'] as const).find((s) => counts[s] > 0);
   return (
     <div className="card major" style={{ borderLeftColor: type.color }}>
@@ -116,6 +120,7 @@ export function PerfMajor({ type, last, items, perf, onCheck, onOpen }: Omit<Per
         <b>{t.done(counts.fail + counts.slow + counts.ok, items.length - counts.none)}</b>
         <br />
         {t.withOneUser}{lastAt !== null && <span title={dateTime(lastAt, lang)}> · {t.last(relativeTime(lastAt, now, lang))}</span>}
+        {writing > 0 && <><br />{t.writing(writing)}</>}
       </div>
       {last && (
         <div className="meta">
@@ -124,7 +129,7 @@ export function PerfMajor({ type, last, items, perf, onCheck, onOpen }: Omit<Per
           {formatDmy(last.date, lang)} · {relativeDay(last.date, new Date(now), lang)}{last.env ? ` · ${last.env}` : ''}
         </div>
       )}
-      <CheckAll items={items} perf={perf} ready={ready} onCheck={onCheck} onOpen={onOpen} className="small major-run" />
+      <CheckAll items={items} perf={perf} ready={ready} writing={writing} onCheck={onCheck} onOpen={onOpen} className="small major-run" />
     </div>
   );
 }
@@ -134,7 +139,7 @@ export function PerfCard({ items, perf, onCheck, onOpen, canCheck = true }: Perf
   const lang = useLang();
   const t = useText(TEXT);
   const now = useNow();
-  const { counts, attention, ready, lastAt } = useMemo(() => perfOverview(items.map((s) => scenarioIn(s, lang).scenario), perf), [items, perf, lang]);
+  const { counts, attention, ready, writing, lastAt } = useMemo(() => perfOverview(items.map((s) => scenarioIn(s, lang).scenario), perf), [items, perf, lang]);
   if (!perf || !hasPerf(items, perf)) return null;
 
   return (
@@ -145,10 +150,11 @@ export function PerfCard({ items, perf, onCheck, onOpen, canCheck = true }: Perf
           <p className="hint" title={lastAt === null ? undefined : dateTime(lastAt, lang)}>
             {t.checked(items.length - counts.none, items.length)}{lastAt !== null && ` · ${t.last(relativeTime(lastAt, now, lang))}`}
           </p>
+          {writing > 0 && <p className="hint">{t.writing(writing)}</p>}
         </div>
         <div className="spacer" />
         <button className="btn" onClick={() => onOpen({})}>{t.open}</button>
-        {canCheck && <CheckAll items={items} perf={perf} ready={ready} onCheck={onCheck} onOpen={onOpen} />}
+        {canCheck && <CheckAll items={items} perf={perf} ready={ready} writing={writing} onCheck={onCheck} onOpen={onOpen} />}
       </div>
 
       <div className="perf-share" aria-hidden>
