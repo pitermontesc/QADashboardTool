@@ -50,7 +50,7 @@ const resultSchema = z.union([
 ]);
 
 /** Problems the script names itself; anything else counts as `failed`. */
-const SCRIPT_PROBLEMS: readonly PerfProblem[] = ['no-jmeter', 'no-users', 'bad-users', 'no-data', 'unknown-plan', 'blocked', 'writes'];
+const SCRIPT_PROBLEMS: readonly PerfProblem[] = ['no-jmeter', 'no-users', 'bad-users', 'no-data', 'unknown-plan', 'blocked', 'stage-only', 'writes'];
 
 /** Reads the JSON `check.py --json` prints. Sign-in always runs first: if it fails, the plan was not checked. */
 export function readPerfResult(plan: string, stdout: string): PerfOutcome {

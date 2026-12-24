@@ -208,6 +208,8 @@ describe('what the script prints', () => {
     expect(readPerfResult('part-list', print(signIn, { name: 'part-list', ok: false, problem: 'JMeter did not finish in time', calls: [] }))).toEqual({ problem: 'failed' });
     expect(readPerfResult('part-list', JSON.stringify({ error: 'no-users', message: 'No users file' }))).toEqual({ problem: 'no-users' });
     expect(readPerfResult('wo-close', JSON.stringify({ error: 'blocked', message: 'cannot be undone' }))).toEqual({ problem: 'blocked' });
+    // v1.44.1: wo-close runs only on Stage; the script refuses it on Test with its own code.
+    expect(readPerfResult('wo-close', JSON.stringify({ error: 'stage-only', message: 'runs only on stage' }))).toEqual({ problem: 'stage-only' });
     expect(readPerfResult('wo-create', JSON.stringify({ error: 'writes', message: 'name it alone, with --writes' }))).toEqual({ problem: 'writes' });
     expect(readPerfResult('part-list', JSON.stringify({ error: 'something new', message: '' }))).toEqual({ problem: 'failed' });
     for (const text of ['', 'Traceback…', '{}']) expect(readPerfResult('part-list', text)).toEqual({ problem: 'failed' });

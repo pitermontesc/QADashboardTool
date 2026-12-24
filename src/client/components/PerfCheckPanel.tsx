@@ -59,6 +59,7 @@ const TEXT = {
       timeout: { text: 'Tardó demasiado y se detuvo. Comprueba que el ambiente de prueba responde e inténtalo otra vez.' },
       failed: { text: 'El script terminó con un error. Comprueba que tu copia de performance/ está actualizada e inténtalo otra vez.' },
       blocked: { text: 'Los scripts todavía no corren este desde la app: lo que hace no se puede deshacer y el equipo no lo ha aprobado. Si ya lo aprobó, actualiza tu copia de performance/.' },
+      'stage-only': { text: 'Este script cierra una work order, y eso crea la factura, mueve stock y genera eventos contables: en Test no se hace. Elige Stage arriba y compruébalo ahí.' },
       writes: { text: 'Este script escribe en el ambiente de prueba, pero su escenario es de lectura, así que no se corrió. Cambia el tipo del escenario a Escritura: así confirmas cada comprobación.' },
     } satisfies Record<PerfProblem, { text: string; command?: string }> as Record<PerfProblem, { text: string; command?: string }>,
     /** On Stage the user and the data have their own files. */
@@ -115,6 +116,7 @@ const TEXT = {
       timeout: { text: 'It took too long and was stopped. Check that the test environment answers and try again.' },
       failed: { text: 'The script ended with an error. Check that your copy of performance/ is up to date and try again.' },
       blocked: { text: 'The scripts do not run this one from the app yet: what it does cannot be undone, and the team has not agreed to it. If they have since, update your copy of performance/.' },
+      'stage-only': { text: 'This script closes a work order, which creates the invoice, moves stock and makes accounting events: that is never done on Test. Choose Stage above and check it there.' },
       writes: { text: 'This script writes on the test environment, but its scenario is a read one, so it was not run. Change the scenario\'s type to Write: then you confirm each check.' },
     } satisfies Record<PerfProblem, { text: string; command?: string }> as Record<PerfProblem, { text: string; command?: string }>,
     /** On Stage the user and the data have their own files. */

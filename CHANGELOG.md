@@ -6,6 +6,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - **The Performance card says which scenarios Check all leaves out.** The count of checked scenarios includes the ones that write, but the button never runs them, so the card showed "29 of 29 scenarios checked" next to "Check all 27". Now, when some scenarios write, the card adds a line such as "2 write data: check them one by one, in Scenarios", and the button says "Check 27" instead of "Check all 27".
+- **Closing a work order is checked only on Stage.** The `wo-close` script (scenario *Add spare parts and close a work order*) creates the invoice, moves stock and makes accounting events, so `check.py` runs it only with Stage chosen; on Test the check stops and says to choose Stage. Each check closes the next test work order of `work-orders-to-close-stage.csv` that has not been used. Needs the `avm-perf` copy with `STAGE_ONLY`.
 
 ## [1.44.0] - 2026-12-23
 

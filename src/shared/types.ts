@@ -649,6 +649,8 @@ export type PerfProblem =
   | 'sign-in' | 'timeout' | 'failed'
   /** The script writes and the scripts do not run it from the app yet: what it does cannot be undone, and the team has not agreed to it. */
   | 'blocked'
+  /** The script closes work orders, which is never done on Test: it runs only on Stage (v1.44.1). */
+  | 'stage-only'
   /** The script writes, but its scenario is a read one: it was not run, because nobody confirmed that it writes. */
   | 'writes';
 
