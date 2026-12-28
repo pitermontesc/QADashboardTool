@@ -31,6 +31,7 @@ import { reviewStatus, scenarioIn } from '../shared/scenarios';
 import { Icon, type IconName } from './components/icons';
 import { RavnLogo } from './components/RavnLogo';
 import { Kbd, MOD } from './components/ui';
+import { PerfLiveDialog } from './components/PerfLiveDialog';
 import { KIND_LABEL, reportIn } from './components/Automations';
 
 /** How often the result of a running smoke or regression is polled. */
@@ -191,6 +192,8 @@ export function App() {
     setTab('scenarios');
   };
   const [form, setForm] = useState<FormState | null>(null);
+  /** The window with what the 1-user checks are doing, line by line (v1.45.0). */
+  const [perfLive, setPerfLive] = useState(false);
   const [jiraLoading, setJiraLoading] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -434,6 +437,7 @@ export function App() {
     try {
       const perf = await api.checkScenarios(ids, perfSite());
       patch({ perf });
+      setPerfLive(true);
     } catch (error) {
       fail(error);
     }
@@ -844,6 +848,7 @@ export function App() {
             perf={state.perf}
             onChange={(scenarios) => setState((s) => (s ? { ...s, scenarios } : s))}
             onPerf={(perf) => patch({ perf })}
+            onLive={() => setPerfLive(true)}
             jira={{
               project: /^([A-Z][A-Z0-9_]*)-\d+$/.exec(state.jira.tickets[0]?.key ?? '')?.[1] ?? 'AVM',
               ticketBase: state.settings.ticketBase,
@@ -878,6 +883,7 @@ export function App() {
         )}
       </main>
 
+      {perfLive && state?.perf && <PerfLiveDialog items={state.scenarios.items} perf={state.perf} onClose={() => setPerfLive(false)} />}
       {form && (
         <RunForm
           key={form.key}

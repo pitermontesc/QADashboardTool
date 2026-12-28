@@ -895,3 +895,18 @@ dialog.kpi-detail{width:min(1040px,96vw)}
 .rep-wfbug-head input[type=text]{flex:1;min-width:240px}
 .rep-wfbug pre{white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto;margin:6px 0 0}
 .rep-wfbug-steps{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px}
+
+/* Live checks: what each scenario does, line by line (v1.45.0). */
+dialog.perf-live{width:min(960px,96vw)}
+.live-groups{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.live-group{border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden}
+.live-group.running{border-color:color-mix(in srgb,var(--prog,var(--accent)) 50%,var(--line))}
+.live-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;cursor:pointer}
+.live-group.waiting .live-head{cursor:default;opacity:.75}
+.live-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.live-lines{list-style:none;margin:0;padding:8px 14px 10px;max-height:46vh;overflow:auto;border-top:1px solid var(--line);font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}
+.live-lines li{display:flex;gap:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.live-lines time{flex:none;color:var(--muted)}
+.live-lines li.step{font-weight:600;margin-top:4px}
+.live-lines li.call-fail span{color:var(--bad)}
+.live-empty,.live-dropped{margin:0;padding:8px 14px}

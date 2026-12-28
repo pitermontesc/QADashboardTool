@@ -1,4 +1,4 @@
-import { relativeTime, startOfDay } from '../../shared/dates';
+import { addDays, relativeTime, startOfDay } from '../../shared/dates';
 import type { Automation, AutomationKind, Lang, TestRun, Verdict } from '../../shared/types';
 import { Icon } from './icons';
 import { useLang, useText } from '../i18n';
@@ -38,9 +38,14 @@ const STALE_MS = 12 * 60 * 60_000;
 /** The latest ones always shown, also from earlier days, so the section is not empty in the morning. */
 const SHOWN = 6;
 
+/** Days listed in full: today and the 9 before. */
+const DAYS_SHOWN = 10;
+
 const isStale = (a: Automation, now: number): boolean => a.finishedAt === null && now - a.startedAt > STALE_MS;
-/** Worked on today: in progress, or started or finished today (one launched last night may end today). */
-const isOfToday = (a: Automation, now: number): boolean => Math.max(a.startedAt, a.finishedAt ?? (isStale(a, now) ? 0 : now)) >= startOfDay(new Date(now)).getTime();
+/** Worked on since `from`: in progress, or started or finished since then (one launched the night before may end after). */
+const workedOnSince = (a: Automation, now: number, from: number): boolean => Math.max(a.startedAt, a.finishedAt ?? (isStale(a, now) ? 0 : now)) >= from;
+const isOfToday = (a: Automation, now: number): boolean => workedOnSince(a, now, startOfDay(new Date(now)).getTime());
+const isOfLastDays = (a: Automation, now: number): boolean => workedOnSince(a, now, addDays(startOfDay(new Date(now)), 1 - DAYS_SHOWN).getTime());
 
 export const KIND_LABEL: Record<Lang, Record<AutomationKind, string>> = {
   es: { smoke: 'Smoke', regression: 'Regression', orchestrator: 'Orquestador' },
@@ -102,7 +107,7 @@ export function Automations({ automations, runs, onDismiss, onOpen }: Automation
         {today > 0 && <span className="hint auto-today">{t.today(today)}</span>}
       </div>
       <ul className="auto-list">
-        {automations.filter((a, i) => i < SHOWN || a.finishedAt === null || isOfToday(a, now)).map((a) => {
+        {automations.filter((a, i) => i < SHOWN || a.finishedAt === null || isOfLastDays(a, now)).map((a) => {
           const running = a.finishedAt === null;
           const stale = isStale(a, now);
           const run = a.runId ? byId.get(a.runId) : undefined;

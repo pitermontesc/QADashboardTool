@@ -6,8 +6,9 @@ import { LangProvider } from '../src/client/i18n';
 import type { Automation } from '../src/shared/types';
 
 /**
- * Contract (USER-GUIDE "Automated QA runs"): the section lists every run worked on today (in progress, or
- * started or finished today) and how many there are. With fewer than 6 it goes on with the latest of earlier days.
+ * Contract (USER-GUIDE "Automated QA runs"): the section lists every run worked on in the last 10 days (today
+ * and the 9 days before: in progress, or started or finished in them) and says how many are from today. With
+ * fewer than 6 it goes on with the latest of earlier days.
  */
 const NOW = new Date(2026, 11, 15, 19, 0).getTime();
 const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime();
@@ -30,23 +31,25 @@ describe('Automated QA runs', () => {
     vi.useRealTimers();
   });
 
-  it('lists every run of today, also one launched yesterday that ended today, and no older ones', () => {
+  it('lists every run of the last 10 days, also one launched the day before that ended in them, and no older ones', () => {
     const today = names('T', 10).map((key, i) => run(key, at(15, 18 - i), i === 0 ? null : at(15, 19 - i)));
-    const overnight = run('NIGHT', at(14, 23), at(15, 1));
-    const yesterday = run('OLD', at(14, 20), at(14, 21));
-    expect(show([...today, overnight, yesterday])).toEqual([...names('T', 10), 'NIGHT']);
-    expect(screen.getByText('11 today')).toBeTruthy();
+    const lastWeek = names('W', 3).map((key, i) => run(key, at(10 - i, 12), at(10 - i, 13)));
+    const tenthDay = run('D6', at(6, 9), at(6, 10));
+    const overnight = run('NIGHT', at(5, 23), at(6, 1));
+    const older = run('OLD', at(5, 20), at(5, 21));
+    expect(show([...today, ...lastWeek, tenthDay, overnight, older])).toEqual([...names('T', 10), ...names('W', 3), 'D6', 'NIGHT']);
+    expect(screen.getByText('10 today')).toBeTruthy();
   });
 
-  it('with few runs today, goes on with the latest ones up to 6', () => {
-    const older = names('OLD', 8).map((key, i) => run(key, at(14, 18 - i), at(14, 19 - i)));
+  it('with few runs in the last 10 days, goes on with the latest ones up to 6', () => {
+    const older = names('OLD', 8).map((key, i) => run(key, at(4, 18 - i), at(4, 19 - i)));
     expect(show([run('T-1', at(15, 9), at(15, 10)), ...older])).toEqual(['T-1', ...names('OLD', 5)]);
     expect(screen.getByText('1 today')).toBeTruthy();
   });
 
-  it('keeps one left without a result on an earlier day in sight', () => {
+  it('keeps one left without a result before the last 10 days in sight', () => {
     const today = names('T', 7).map((key, i) => run(key, at(15, 18 - i), at(15, 19 - i)));
-    expect(show([...today, run('STUCK', at(12, 9), null)])).toContain('STUCK');
+    expect(show([...today, run('STUCK', at(2, 9), null)])).toContain('STUCK');
     expect(screen.getByText('7 today')).toBeTruthy();
   });
 });

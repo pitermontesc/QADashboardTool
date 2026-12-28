@@ -703,14 +703,32 @@ export const demoAssistant: AssistantRunner = async ({ context, messages, lang }
 };
 
 /** The demo's 1-user check: sample times after a few seconds, with no JMeter and no site. */
-const demoPerfCheck: PerfChecker = () => {
+const demoPerfCheck: PerfChecker = (plan, _writes, site = 'test', onLine) => {
   const call = (name: string, medianMs: number, maxMs: number, referenceMs: number, kb: number): PerfCall => ({ name, times: 8, failed: 0, medianMs, maxMs, referenceMs, kb, why: '' });
   const calls = [call('GET /api/items/page/', 194, 1763, 534, 3.3), call('GET /api/manufacturers/', 744, 2134, 533, 157.7), call('GET /api/item-types/', 141, 149, 146, 2.4)];
+  // What check.py says while it runs, a line every 300 ms: the sign-in, then each call of the plan.
+  const said = [
+    `1 user, 60 s per plan, on ${site === 'stage' ? 'staging.example.com' : 'test.example.com'}: login, ${plan}. About 3 min.`,
+    'login ...',
+    '  ok   200     84 ms  GET /auth/realms/demo/protocol/openid-connect/auth (login page)',
+    '  ok   302    121 ms  POST login-actions/authenticate (password)',
+    '  ok   200     95 ms  POST /auth/realms/demo/protocol/openid-connect/token (code for token)',
+    'OK: 3 of 3 calls answer',
+    `${plan} ...`,
+    ...[0, 1].flatMap((i) => [
+      `  ok   200 ${String(180 + i * 31).padStart(6)} ms  GET /api/items/page/`,
+      `  ok   200 ${String(i ? 2134 : 744).padStart(6)} ms  GET /api/manufacturers/`,
+      `  ok   200 ${String(141 + i * 8).padStart(6)} ms  GET /api/item-types/`,
+    ]),
+    `OK: 3 of 3 calls answer`,
+  ];
   let stop: () => void = () => undefined;
+  const timers: ReturnType<typeof setTimeout>[] = said.map((line, i) => setTimeout(() => onLine?.(line), i * 300));
   const done = new Promise<PerfOutcome>((resolve) => {
     const timer = setTimeout(() => resolve({ ok: true, calls }), 6_000);
     stop = () => {
       clearTimeout(timer);
+      timers.forEach(clearTimeout);
       resolve({ problem: 'failed' });
     };
   });

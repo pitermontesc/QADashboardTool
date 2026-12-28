@@ -141,6 +141,8 @@ interface ScenariosViewProps {
   perf?: PerfState;
   onChange: (next: ScenariosState) => void;
   onPerf?: (next: PerfState) => void;
+  /** Opens the window with what the checks are doing, line by line: also when the QA starts them. */
+  onLive?: () => void;
   /** Where a check's findings can be reported in Jira. */
   jira?: PerfJira;
   /** Scenario to open and bring into view at first (from a notice). */
@@ -152,7 +154,7 @@ interface ScenariosViewProps {
   onError: (message: string) => void;
 }
 
-export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, jira, focusId, focusResult, onFocused, onNotice, onError }: ScenariosViewProps) {
+export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, onLive, jira, focusId, focusResult, onFocused, onNotice, onError }: ScenariosViewProps) {
   const lang = useLang();
   const t = useText(TEXT);
   const now = useNow();
@@ -237,6 +239,7 @@ export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, 
   const check = async (ids: string[], writes = false): Promise<void> => {
     try {
       onPerf?.(await api.checkScenarios(ids, site, writes));
+      onLive?.();
     } catch (error) {
       fail(error);
     }
@@ -351,7 +354,7 @@ export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, 
         </div>
       )}
 
-      {perf && <PerfRound items={items} perf={perf} onStopAll={() => stopCheck()} />}
+      {perf && <PerfRound items={items} perf={perf} onStopAll={() => stopCheck()} onLive={onLive} />}
 
       <div className="card scn-care">
         <div className="scn-care-row">

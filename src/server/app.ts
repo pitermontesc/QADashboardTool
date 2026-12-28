@@ -7,7 +7,7 @@ import { HttpError } from './errors.js';
 import { translateError } from './i18n.js';
 import { addDays, toYmd } from '../shared/dates.js';
 import { LANGUAGES } from '../shared/types.js';
-import type { Automation, AutomationDetails, AutomationKind, BugStep, BugStepState, JiraStep, Lang, PerfCheck, PerfSite, PerfState, PreparedBug, QueueItem, ReleaseInfo, Scenario, TeamMember, TeamState, TeamView, TesterApprovals, UpdateState } from '../shared/types.js';
+import type { Automation, AutomationDetails, AutomationKind, BugStep, BugStepState, JiraStep, Lang, PerfCheck, PerfLive, PerfLiveScenario, PerfSite, PerfState, PreparedBug, QueueItem, ReleaseInfo, Scenario, TeamMember, TeamState, TeamView, TesterApprovals, UpdateState } from '../shared/types.js';
 import { perfPlan, perfWrites, scenarioIn, scenarioText, translationFits } from '../shared/scenarios.js';
 import { perfLimitMs, stopsRound } from '../shared/perf.js';
 import { PERF_SITE_LABEL, hasFindings, perfFindings, perfReport } from '../shared/perfReport.js';
@@ -525,6 +525,15 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
   let perfConfirmed = new Set<string>();
   let perfRound: PerfState['round'] = null;
   let perfProblems: PerfState['problems'] = {};
+  /** What each check of the round said while it ran, in the order they started. */
+  let perfLive: PerfLive = { roundStartedAt: null, scenarios: [] };
+  const LIVE_LINES = 1500;
+  const liveOf = (id: string, startedAt: number): PerfLiveScenario => {
+    const entry: PerfLiveScenario = { scenarioId: id, startedAt, finishedAt: null, dropped: 0, lines: [] };
+    // Asked for again in the same round: the new run replaces the old lines, in its new place.
+    perfLive = { ...perfLive, scenarios: [...perfLive.scenarios.filter((x) => x.scenarioId !== id), entry] };
+    return entry;
+  };
   const perfState = (): PerfState => ({
     running: perfRunning && { scenarioId: perfRunning.scenarioId, startedAt: perfRunning.startedAt, site: perfRunning.site },
     waiting: perfWaiting,
@@ -554,7 +563,16 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
       return nextCheck();
     }
     const site: PerfSite = perfRound?.site ?? 'test';
-    const run = { scenarioId: id, startedAt: Date.now(), site, handle: checkPlan(plan, writes, site), stopped: false };
+    const startedAt = Date.now();
+    const live = liveOf(id, startedAt);
+    const onLine = (text: string): void => {
+      live.lines.push({ at: Date.now(), text });
+      if (live.lines.length > LIVE_LINES) {
+        live.dropped += live.lines.length - LIVE_LINES;
+        live.lines.splice(0, live.lines.length - LIVE_LINES);
+      }
+    };
+    const run = { scenarioId: id, startedAt, site, handle: checkPlan(plan, writes, site, onLine), stopped: false };
     perfRunning = run;
     log.info('perf.start', { plan, site, waiting: perfWaiting.length });
     void run.handle.done
@@ -562,6 +580,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
       .then((outcome) => {
         perfRunning = null;
         const finishedAt = Date.now();
+        live.finishedAt = finishedAt;
         const seconds = Math.round((finishedAt - run.startedAt) / 1000);
         if (run.stopped) {
           // Asked for again while it was stopping: it stays, with its new turn.
@@ -632,6 +651,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     if (!perfRunning) {
       perfRound = { startedAt: Date.now(), ids: [], site: body.site };
       perfProblems = {};
+      perfLive = { roundStartedAt: perfRound.startedAt, scenarios: [] };
     }
     const added = ids.filter((id) => !perfWaiting.includes(id) && (perfRunning?.scenarioId !== id || perfRunning.stopped));
     perfRound = { startedAt: perfRound?.startedAt ?? Date.now(), ids: [...(perfRound?.ids ?? []).filter((id) => !added.includes(id)), ...added], site: body.site };
@@ -640,6 +660,11 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     for (const id of writing) if (added.includes(id)) perfConfirmed.add(id);
     nextCheck();
     res.status(202).json(perfState());
+  });
+
+  /** What the checks of the round are saying, by scenario: the window that shows them asks for it every second. */
+  api.get('/scenario-checks/live', (_req, res) => {
+    res.json(perfLive);
   });
 
   /** Stops one check, or takes it out of the line; the others go on. */

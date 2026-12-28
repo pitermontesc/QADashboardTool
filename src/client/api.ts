@@ -1,7 +1,7 @@
 import type {
   ActivityItem, AppState, AssistantReply, AssistantTurn, Automation, Backup, BackupList, JiraConfigInput, JiraState, Lang, QaPerson, QaProfile, QaTester, QueueItem, TeamView, ReportBugEdit, SetupState, Settings, TestRun, TestRunInput,
   ApprovalDefaults, SlackState, TesterApprovals, Verdict,
-  PerfSite, PerfState, Scenario, ScenarioInput, ScenariosState,
+  PerfLive, PerfSite, PerfState, Scenario, ScenarioInput, ScenariosState,
 } from '../shared/types';
 import type { ReportSpan, SavedReportList, WorkReportFile } from '../shared/workReport';
 import type { SiteLoginList, SiteLoginResult } from '../shared/siteLogin';
@@ -47,6 +47,8 @@ export const api = {
   /** Reports a scenario's last check as a new Jira issue. */
   createPerfTicket: (id: string, issue: { project: string; issueType: string; summary: string; description: string }) =>
     request<{ key: string; perf: PerfState }>('POST', `/api/scenario-checks/${encodeURIComponent(id)}/jira`, issue),
+  /** What the checks of the round are saying, by scenario. */
+  perfLive: () => request<PerfLive>('GET', '/api/scenario-checks/live'),
   /** One scenario's check, or all of them. */
   stopScenarioChecks: (id?: string) => request<PerfState>('DELETE', `/api/scenario-checks${id ? `/${encodeURIComponent(id)}` : ''}`),
   saveScenarioModules: (modules: string[]) => request<ScenariosState>('PUT', '/api/scenario-modules', { modules }),

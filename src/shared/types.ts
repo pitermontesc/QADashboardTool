@@ -695,6 +695,26 @@ export interface PerfCheck {
   jira?: { key: string; at: number };
 }
 
+/**
+ * What the checks of the current round are doing, line by line, by scenario (v1.45.0). Kept only in memory, for
+ * the round in progress or the last one; each scenario keeps its last lines.
+ */
+export interface PerfLive {
+  /** When the round began: a new round starts a new list. */
+  roundStartedAt: number | null;
+  scenarios: PerfLiveScenario[];
+}
+
+export interface PerfLiveScenario {
+  scenarioId: string;
+  startedAt: number;
+  /** null while it runs. */
+  finishedAt: number | null;
+  /** Earlier lines left out to keep the last ones. */
+  dropped: number;
+  lines: { at: number; text: string }[];
+}
+
 export interface PerfState {
   running: { scenarioId: string; startedAt: number; site?: PerfSite } | null;
   /** Scenarios waiting for their turn: they are checked one at a time. */

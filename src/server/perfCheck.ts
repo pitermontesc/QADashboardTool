@@ -21,8 +21,26 @@ export interface PerfHandle {
   stop: () => void;
 }
 
-/** Runs one plan with 1 user on a site; `writes` lets a plan that writes do it once. Throws nothing: what goes wrong is in the outcome. */
-export type PerfChecker = (plan: string, writes?: boolean, site?: PerfSite) => PerfHandle;
+/**
+ * Runs one plan with 1 user on a site; `writes` lets a plan that writes do it once. `onLine` gets each line the
+ * script says while it runs (its steps and one line per call). Throws nothing: what goes wrong is in the outcome.
+ */
+export type PerfChecker = (plan: string, writes?: boolean, site?: PerfSite, onLine?: (line: string) => void) => PerfHandle;
+
+/** Tokens and emails never reach the screen, even if a call's name had one. */
+const LINE_SECRETS: [RegExp, string][] = [
+  [/eyJ[\w-]+\.[\w-]+\.[\w-]*/g, '[token]'],
+  [/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[email]'],
+];
+const MAX_LINE = 300;
+
+/** One line of the script, as the app shows it: without secrets, control characters or more than 300 characters. */
+export function perfLine(raw: string): string {
+  // Tabs stay; other control characters (colours, bells) go.
+  let line = [...raw].filter((c) => c === '\t' || (c >= ' ' && c !== '\u007f')).join('').trimEnd();
+  for (const [pattern, mask] of LINE_SECRETS) line = line.replace(pattern, mask);
+  return line.length > MAX_LINE ? `${line.slice(0, MAX_LINE - 1)}…` : line;
+}
 
 /**
  * The folder with the performance scripts: `QA_DASH_PERF`, the `performance/` folder of the project this
@@ -84,7 +102,7 @@ export function readPerfResult(plan: string, stdout: string): PerfOutcome {
  * Runs `tools/check.py <plan> --json --site <site>`: 1 user for a minute. With `writes`, `--writes` too: the plan
  * writes on that site, once. The script refuses a plan that writes without it, and one the team has not agreed to.
  */
-export const runPerfCheck: PerfChecker = (plan, writes = false, site = 'test') => {
+export const runPerfCheck: PerfChecker = (plan, writes = false, site = 'test', onLine) => {
   const folder = findPerfFolder();
   if (!folder) return { done: Promise.resolve({ problem: 'no-folder' }), stop: () => undefined };
   // If the app closes, the script notices and ends by itself.
@@ -92,7 +110,8 @@ export const runPerfCheck: PerfChecker = (plan, writes = false, site = 'test') =
   // fixed words, never free text.
   const child = spawn('python3', [SCRIPT, plan, '--json', ...(site === 'stage' ? ['--site', 'stage'] : []), ...(writes ? ['--writes'] : [])], {
     cwd: folder,
-    stdio: ['ignore', 'pipe', 'ignore'],
+    // stdout is the result (one JSON); stderr, what the script is doing, line by line.
+    stdio: ['ignore', 'pipe', onLine ? 'pipe' : 'ignore'],
     env: { ...process.env, PATH: [...BIN_DIRS, process.env.PATH ?? ''].join(path.delimiter), PYTHONIOENCODING: 'utf-8' },
   });
   // SIGTERM, never SIGKILL: the script ends JMeter and deletes its raw results, which hold what sign-in sent.
@@ -104,7 +123,17 @@ export const runPerfCheck: PerfChecker = (plan, writes = false, site = 'test') =
       late = true;
       stop();
     }, MAX_CHECK_MS);
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
+    let partial = '';
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+      const lines = (partial + chunk).split(/\r?\n/);
+      partial = lines.pop() ?? '';
+      for (const line of lines) if (line.trim()) onLine?.(perfLine(line));
+    });
+    child.stderr?.once('end', () => {
+      if (partial.trim()) onLine?.(perfLine(partial));
+      partial = '';
+    });
     const finish = (outcome: PerfOutcome): void => {
       clearTimeout(limit);
       resolve(outcome);

@@ -4,6 +4,14 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.45.0] - 2026-12-28
+
+### Added
+- **See the checks live.** Starting a 1-user check (one, Check all or a Write scenario) opens a window with what each scenario is doing, line by line, grouped by scenario in the order they run, each with its state: the script's steps and one line per call as it ends, with ok or FAIL, HTTP code, time and the call. The group running is open and follows the new lines; closing the window stops nothing, and **See it live** in the progress bar opens it again. It keeps the current round (or the last one) in memory, the last 1,500 lines per scenario, without passwords, tokens, emails or answers. Needs the `avm-perf` copy whose `check.py` says each call.
+
+### Changed
+- **Automated QA runs lists the last 10 days.** The dashboard section listed only the runs of today (and the latest 6 when there were fewer), so yesterday's smoke or last week's validations left it in the morning. Now it lists every run worked on in the last 10 days (today and the 9 days before); the count at the top still says how many are from today.
+
 ## [1.44.1] - 2026-12-28
 
 ### Changed
