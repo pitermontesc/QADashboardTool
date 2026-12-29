@@ -12,6 +12,7 @@ import { buildTeamFile, writeTeamFile } from './team.js';
 import { appVersion } from './updates.js';
 import { automationTitle, runText } from './automation.js';
 import type { PerfChecker, PerfOutcome } from './perfCheck.js';
+import type { CallChecker } from './callCheck.js';
 import type { ClaudeLauncher, ReportTranslator, ScenarioTranslator } from './claudeRunner.js';
 import type { AssistantRunner } from './assistant.js';
 
@@ -735,12 +736,30 @@ const demoPerfCheck: PerfChecker = (plan, _writes, site = 'test', onLine) => {
   return { done, stop };
 };
 
+/**
+ * The demo's check of the scenarios' calls: Test's app "no longer makes" the first call of the first scenario that has
+ * calls, and a change confirmed rebuilds a sample plan. No site is read and no file changes.
+ */
+const demoCallCheck: CallChecker = {
+  check: async (site, scenarios) => {
+    const scenario = scenarios.find((s) => s.requests.length > 0);
+    const call = scenario?.requests[0];
+    const last = call?.path.split('/').filter((x) => x && !x.includes('{')).pop() ?? '';
+    const missing =
+      scenario && call && site === 'test'
+        ? [{ scenarioId: scenario.id, method: call.method, path: call.path, words: last ? [last] : [], suggestions: [call.path.replace(/(\/?)$/, '-v2$1')] }]
+        : [];
+    return { bundle: site === 'stage' ? 'main-DEMO0STG.js' : 'main-DEMO1TST.js', same: false, missing };
+  },
+  apply: async () => ({ rebuilt: ['demo-list.jmx'], byHand: [], notInFiles: 0, errors: [] }),
+};
+
 /** API options for demo mode: everything external is simulated. */
-export function demoAppOptions(dataDir: string, stepMs?: number): Pick<AppOptions, 'fetchImpl' | 'launchClaude' | 'translateReport' | 'translateScenario' | 'assistant' | 'perfCheck' | 'demo' | 'laneGapMs' | 'profileFile'> {
+export function demoAppOptions(dataDir: string, stepMs?: number): Pick<AppOptions, 'fetchImpl' | 'launchClaude' | 'translateReport' | 'translateScenario' | 'assistant' | 'perfCheck' | 'callCheck' | 'demo' | 'laneGapMs' | 'profileFile'> {
   // A short pause between queued runs, so the queue can be shown in a few minutes.
   // The demo's QA profile lives in its own folder: it never touches the tester's real one.
   return {
-    fetchImpl: demoFetch, launchClaude: demoLauncher(dataDir, stepMs), translateReport: demoTranslate, translateScenario: demoTranslateScenario, assistant: demoAssistant, perfCheck: demoPerfCheck, demo: true, laneGapMs: 5_000,
+    fetchImpl: demoFetch, launchClaude: demoLauncher(dataDir, stepMs), translateReport: demoTranslate, translateScenario: demoTranslateScenario, assistant: demoAssistant, perfCheck: demoPerfCheck, callCheck: demoCallCheck, demo: true, laneGapMs: 5_000,
     profileFile: path.join(dataDir, 'avm-qa-profile.json'),
   };
 }

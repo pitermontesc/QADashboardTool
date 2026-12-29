@@ -179,6 +179,10 @@ Without access the folder stays empty and the app works the same: it neither bui
 | POST | `/api/scenario-checks/:id/jira` | `{project, issueType, summary, description}`: creates a Jira issue (unassigned) for that scenario's last check and saves its key on the check (`jira`). Once per check: 409 if it was already reported |
 | DELETE | `/api/scenario-checks/:id` | Stops the check of that scenario, or takes it out of the line; the rest go on |
 | DELETE | `/api/scenario-checks` | Stops the check in progress and empties the line |
+| POST | `/api/scenario-calls/check` | Asks Test and Stage now which version of their app they run and reads its public code (no sign-in) for the scenarios' calls, even on the version checked last time; answers at once and the result arrives in the state (`perf.calls`). The app also does it when it starts and every 6 hours, then reading the code only for a new version or new calls. Needs `performance/` with `tools/callcheck.py`: 400 without it |
+| POST | `/api/scenario-calls/apply` | `{scenarioId, method, path, to}`: what the QA confirmed for a call on the list (404 otherwise). `to` is the path that replaces it (`/api/…`, no spaces, `?`, `#` or `..`; 400 otherwise) or `null` to remove it. The call's time is cleared and a note in the scenario's language keeps the old path; then its file in `performance/` and the plan built from it change. Answers `{scenario, files: {rebuilt, byHand, notInFiles, errors} or {problem, message}, perf}`. 409 while that scenario is being checked, or if it already has the new call |
+| POST | `/api/scenario-calls/keep` | `{scenarioId, method, path}`: keeps a call on the list as it is, hidden while the same sites miss it |
+| DELETE | `/api/scenario-calls/kept` | Shows again every call kept |
 | PUT | `/api/scenario-modules` | Saves the modules the scenarios must cover (the coverage map) |
 | POST | `/api/scenario-reviews` | Records the two-weekly review of the scenarios, with optional notes |
 | POST | `/api/scenario-import` | Imports a scenario catalog: `merge` updates by module and title and adds the rest, `replace` drops the others |

@@ -6,12 +6,13 @@ import { ZodError, z } from 'zod';
 import { HttpError } from './errors.js';
 import { translateError } from './i18n.js';
 import { addDays, toYmd } from '../shared/dates.js';
-import { LANGUAGES } from '../shared/types.js';
-import type { Automation, AutomationDetails, AutomationKind, BugStep, BugStepState, JiraStep, Lang, PerfCheck, PerfLive, PerfLiveScenario, PerfSite, PerfState, PreparedBug, QueueItem, ReleaseInfo, Scenario, TeamMember, TeamState, TeamView, TesterApprovals, UpdateState } from '../shared/types.js';
+import { LANGUAGES, PERF_SITES } from '../shared/types.js';
+import type { Automation, AutomationDetails, AutomationKind, BugStep, BugStepState, CallsState, JiraStep, Lang, PerfCheck, PerfLive, PerfLiveScenario, PerfSite, PerfState, PreparedBug, QueueItem, ReleaseInfo, Scenario, TeamMember, TeamState, TeamView, TesterApprovals, UpdateState } from '../shared/types.js';
 import { perfPlan, perfWrites, scenarioIn, scenarioText, translationFits } from '../shared/scenarios.js';
 import { perfLimitMs, stopsRound } from '../shared/perf.js';
 import { PERF_SITE_LABEL, hasFindings, perfFindings, perfReport } from '../shared/perfReport.js';
 import { runPerfCheck, type PerfChecker, type PerfHandle } from './perfCheck.js';
+import { callChanges, callKey, callsFingerprint, runCallCheck, type CallApplyOutcome, type CallChecker } from './callCheck.js';
 import { SKILL_KINDS, checkSkill, launchBlocker, probeSetup, profileFacts, readyFacts, setupState, skillOf, type SetupFacts, type SetupProbe, type SkillRename } from './setup.js';
 import {
   activeSprint, assignIssue, attachFile, attachmentNames, createIssue, fetchAssignee, fetchJiraMyself, fetchJiraTickets, fetchSprints, fetchTcsCreated, isLinkedTo, linkIssues,
@@ -36,7 +37,7 @@ import { VERDICTS_BY_KIND, automationTitle, handOffTcItems, jiraInstruction, rep
 import {
   automationResultSchema, backupSchema, type AutomationResult, bugsCreateSchema, jiraConfigSchema, reportBugsEditSchema, reportTranslationSchema, runInputSchema, settingsSchema,
   slackConfigSchema, testerApprovalsSchema, verdictEditSchema,
-  scenarioImportSchema, scenarioInputSchema, scenarioModulesSchema, scenarioChecksSchema, perfTicketSchema, scenarioReviewSchema, scenarioTextSchema,
+  scenarioImportSchema, scenarioInputSchema, scenarioModulesSchema, scenarioChecksSchema, perfTicketSchema, scenarioReviewSchema, scenarioTextSchema, scenarioCallSchema, scenarioCallApplySchema,
 } from './schemas.js';
 import { REPORT_SPANS, buildWorkReport, isEmptyReport, periodFileName, periodName, reportPeriod, sprintPeriod, workReportHtml, workReportText, type ReportPeriod, type WorkReport } from '../shared/workReport.js';
 import { listSavedReports, saveFinishedReports, unsavedPeriods } from './workReports.js';
@@ -60,6 +61,10 @@ export interface AppOptions {
   assistant?: AssistantRunner;
   /** Runs a scenario's performance script with 1 user. Injectable to test it; when Claude itself is injected (tests, demo) and this is not, there is none. */
   perfCheck?: PerfChecker;
+  /** Checks whether the scenarios' calls are still in each site's app, and changes them. Injectable like `perfCheck`. */
+  callCheck?: CallChecker;
+  /** Delay before the first check of the scenarios' calls (default 30 s). */
+  firstCallCheckMs?: number;
   /** Demo mode: the UI shows it in the header. */
   demo?: boolean;
   /** Whether a saved pid is still a running Claude process; injectable to test runs left by an earlier session. */
@@ -120,6 +125,8 @@ const TEAM_HEARTBEAT_MS = 60 * 60_000;
 
 /** How often GitHub is asked for a newer version. */
 const UPDATE_CHECK_MS = 6 * 60 * 60_000;
+/** How often the sites are asked which version of the app they run: a new one is checked for the scenarios' calls. */
+const CALL_CHECK_MS = 6 * 60 * 60_000;
 
 /** How many days a finished period waits for a failing Jira before its report is kept without the created test cases. */
 const JIRA_WAIT_DAYS = 3;
@@ -540,6 +547,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     round: perfRound,
     problems: perfProblems,
     checks: store.getState().perf.checks,
+    calls: callsState(),
   });
   const scenarioOf = (id: string) => store.getState().scenarios.items.find((s) => s.id === id);
   const planOf = (id: string): string | null => {
@@ -700,6 +708,123 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     if (now && now.finishedAt === check.finishedAt) store.savePerfCheck(id, { ...now, jira: { key, at: Date.now() } });
     log.info('perf.jira', { plan: check.plan, key });
     res.status(201).json({ key, perf: perfState() });
+  });
+
+  // ── Whether the scenarios' calls are still in the app each site runs (v1.46.0) ─────────────────
+  const callChecker: CallChecker | null = options.callCheck ?? (options.launchClaude ? null : runCallCheck);
+  let callsRunning = false;
+  let callsProblem: CallsState['problem'] = null;
+  const callsState = (): CallsState => {
+    const data = store.getCalls();
+    const { changes, kept } = callChanges(store.getState().scenarios.items, data.missing, data.kept);
+    const sites: CallsState['sites'] = {};
+    for (const site of PERF_SITES) {
+      const s = data.sites[site];
+      if (s) sites[site] = { bundle: s.bundle, checkedAt: s.checkedAt, ...(s.error ? { error: s.error } : {}) };
+    }
+    return { running: callsRunning, problem: callsProblem, sites, changes, kept };
+  };
+  /**
+   * Asks each site which version of its app it runs and, when it is a new one (or the scenarios' calls changed since),
+   * which calls it no longer has. `force` reads the code again even on the same version. Changes nothing.
+   */
+  const checkCalls = async (force: boolean): Promise<void> => {
+    if (!callChecker || callsRunning) return;
+    callsRunning = true;
+    try {
+      const scenarios = store.getState().scenarios.items;
+      const fingerprint = callsFingerprint(scenarios);
+      await Promise.all(
+        PERF_SITES.map(async (site) => {
+          const last = store.getCalls().sites[site];
+          const known = !force && last && !last.error && last.scenarios === fingerprint ? last.bundle : null;
+          const outcome = await callChecker.check(site, scenarios, known);
+          if ('problem' in outcome) {
+            if (outcome.problem === 'no-folder' || outcome.problem === 'no-script' || outcome.problem === 'no-python') {
+              callsProblem = outcome.problem;
+              return;
+            }
+            // The site could not be read: what was found last time stays.
+            store.saveCallSite(site, { bundle: last?.bundle ?? '', checkedAt: last?.checkedAt ?? 0, scenarios: last?.scenarios ?? '', error: outcome.message });
+            log.warn('calls.not-checked', { site, problem: outcome.problem, message: outcome.message });
+            return;
+          }
+          callsProblem = null;
+          const check = { bundle: outcome.bundle, checkedAt: Date.now(), scenarios: fingerprint };
+          if (outcome.same) store.saveCallSite(site, check);
+          else {
+            store.saveCallSite(site, check, outcome.missing);
+            log.info('calls.checked', { site, bundle: outcome.bundle, missing: outcome.missing.length });
+          }
+        }),
+      );
+    } finally {
+      callsRunning = false;
+    }
+  };
+  if (callChecker) {
+    setTimeout(() => void checkCalls(false), options.firstCallCheckMs ?? 30_000).unref();
+    setInterval(() => void checkCalls(false), CALL_CHECK_MS).unref();
+  }
+  const changeOf = (body: { scenarioId: string; method: string; path: string }) => {
+    const change = callsState().changes.find((c) => c.scenarioId === body.scenarioId && c.method === body.method && c.path === body.path);
+    if (!change) throw new HttpError(404, 'That call is no longer on the list: check again');
+    return change;
+  };
+
+  /** Checks both sites now, even if they run the version checked last time. */
+  api.post('/scenario-calls/check', (_req, res) => {
+    if (!callChecker) throw new HttpError(400, 'Checking the calls needs the performance/ folder');
+    void checkCalls(true);
+    res.status(202).json(perfState());
+  });
+
+  /**
+   * What the QA confirmed for a call the app no longer makes: the path that replaces it, or none to remove it. The
+   * scenario changes (the call's time was measured on the old one, so it goes), then its file in performance/ and
+   * the plan built from it; a plan written by hand is said, to change by hand.
+   */
+  api.post('/scenario-calls/apply', async (req, res) => {
+    const body = scenarioCallApplySchema.parse(req.body);
+    const change = changeOf(body);
+    const scenario = scenarioOf(change.scenarioId);
+    if (!scenario) throw new HttpError(404, 'That scenario no longer exists');
+    if (perfRunning?.scenarioId === scenario.id || perfWaiting.includes(scenario.id)) throw new HttpError(409, 'That scenario is being checked: wait for it to end');
+    if (body.to === body.path) throw new HttpError(400, 'The new path is the same');
+    if (body.to !== null && scenario.requests.some((r) => r.method === body.method && r.path === body.to)) throw new HttpError(409, 'The scenario already has that call');
+    const bundle = store.getCalls().sites[change.sites[0]!]?.bundle ?? '';
+    const day = toYmd(new Date());
+    // In the scenario's own language, like the rest of its notes.
+    const note = scenario.lang === 'es' ? `Antes: ${body.path} (hasta ${day}, ${bundle}).` : `Was ${body.path} until ${day} (${bundle}).`;
+    const requests =
+      body.to === null
+        ? scenario.requests.filter((r) => !(r.method === body.method && r.path === body.path))
+        : scenario.requests.map((r) =>
+            r.method === body.method && r.path === body.path ? { ...r, path: body.to!, notes: [r.notes, note].filter(Boolean).join(' '), baselineMs: null, sizeKb: null, captured: false } : r,
+          );
+    const { id, createdAt: _c, updatedAt: _u, translations: _t, ...input } = scenario;
+    const updated = store.updateScenario(id, { ...input, requests });
+    const files: CallApplyOutcome = callChecker
+      ? await callChecker.apply([{ id, script: scenario.script, method: body.method, old: body.path, to: body.to }], bundle)
+      : { problem: 'no-folder', message: 'There is no performance/ folder' };
+    log.info('calls.applied', {
+      plan: perfPlan(scenario), removed: body.to === null,
+      ...('problem' in files ? { problem: files.problem } : { rebuilt: files.rebuilt.join(','), byHand: files.byHand.join(','), notInFiles: files.notInFiles, errors: files.errors.length }),
+    });
+    res.json({ scenario: updated, files, perf: perfState() });
+    translateScenarios(lang());
+  });
+
+  /** Keeps a call as it is (a script that asks both versions, a site not updated yet), until the sites missing it change. */
+  api.post('/scenario-calls/keep', (req, res) => {
+    store.keepCall(callKey(changeOf(scenarioCallSchema.parse(req.body))));
+    res.json(perfState());
+  });
+
+  /** Shows again every call kept. */
+  api.delete('/scenario-calls/kept', (_req, res) => {
+    store.keepCall(null);
+    res.json(perfState());
   });
 
   api.put('/scenario-modules', (req, res) => {

@@ -265,7 +265,7 @@ export function App() {
 
   // While Claude runs an automation or reports are being translated, state is polled every few seconds.
   const running =
-    (state?.automations.some((a) => a.finishedAt === null) ?? false) || (state?.translating ?? 0) > 0 || (state?.queue.items.length ?? 0) > 0 || Boolean(state?.perf?.running);
+    (state?.automations.some((a) => a.finishedAt === null) ?? false) || (state?.translating ?? 0) > 0 || (state?.queue.items.length ?? 0) > 0 || Boolean(state?.perf?.running) || Boolean(state?.perf?.calls?.running);
   /**
    * Goes up with every change made here and every server state applied. A background refresh asked
    * before either is dropped (the next one brings the news), so a slow answer cannot bring back a run

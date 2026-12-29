@@ -4,6 +4,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Calls that changed in the app.** The app under test changes its API calls from one version to the next, and a script that asks the old one fails (Test's Close Work Order dialog moved from `…/auto-creation-count` to `…/close-preview`). A box at the top of **Scenarios** now says whether every call of the scenarios is still in the app of Test and Stage, and which version each runs. The app asks each site which version it runs when it opens and every 6 hours, and reads the site's public code (no sign-in) only for a new version or new calls; **Check now** reads it again. Each call no longer there says where it is missing (both sites, Test only, or not on Stage yet) and which words left the code. **Change…** offers the most similar paths of the same service, another path or removing the call, and shows what will change. Nothing changes until you confirm it. Then the scenario gets the new path, the call's baseline is cleared and its notes keep the old path, and its file in `performance/` and the plan built from it are updated (the notice names a plan written by hand, to change by hand). **Keep as is** hides a call while the same sites miss it. Needs the `avm-perf` copy with `tools/callcheck.py`.
+
 ## [1.45.0] - 2026-12-28
 
 ### Added

@@ -10,7 +10,7 @@ import { parseJiraBoardUrl } from '../shared/jiraBoard.js';
 import {
   LANGUAGES, type AppState, type Automation, type AutomationDetails, type PreparedBug, type Verdict, type Backup, type BackupInfo, type JiraConnection, type JiraState, type JiraStep, type JiraTicket, type Lang,
   type QueueBatchDone, type QueueItem, type QueueState, type ReportBug, type ReportBugEdit, type ReportTranslation, type Settings, type TestRun, type TestRunInput,
-  type PerfCheck, type Scenario, type ScenarioInput, type ScenarioText, type ScenariosState,
+  type CallMissing, type CallSiteCheck, type PerfCheck, type PerfSite, type Scenario, type ScenarioInput, type ScenarioText, type ScenariosState,
 } from '../shared/types.js';
 import { MAX_SCENARIO_REVIEWS, sameScenarioText, scenarioText, withScenarioText } from '../shared/scenarios.js';
 
@@ -20,6 +20,15 @@ export interface JiraCredentials {
   board: string;
   jql: string;
   token: string;
+}
+
+/** What the last check of each site's app found of the scenarios' calls (v1.46.0). */
+export interface CallsData {
+  /** Each site's last check; `scenarios` is what was checked (the calls of every scenario), to check again when it changes. */
+  sites: Partial<Record<PerfSite, CallSiteCheck & { scenarios: string }>>;
+  missing: Partial<Record<PerfSite, CallMissing[]>>;
+  /** The calls a QA kept, by `callKey`: hidden while missing from the same sites. */
+  kept: string[];
 }
 
 interface StoreData {
@@ -47,6 +56,8 @@ interface StoreData {
   scenarios: ScenariosState;
   /** The last 1-user check of each scenario's performance script, by scenario id (v1.35.0). */
   perfChecks: Record<string, PerfCheck>;
+  /** What the last check of each site's app found of the scenarios' calls (v1.46.0). */
+  calls: CallsData;
   /**
    * Slack Incoming Webhook for the one-line bug notices (v1.44.0). A secret like the Jira token: kept
    * here, not in the settings, so it never reaches the UI, an export or the team folder.
@@ -83,6 +94,7 @@ const emptyData = (): StoreData => ({
   team: { folder: '', name: '', memberId: randomUUID() },
   scenarios: { items: [], modules: [], reviews: [] },
   perfChecks: {},
+  calls: { sites: {}, missing: {}, kept: [] },
   slack: { webhook: '' },
 });
 
@@ -253,6 +265,8 @@ export class Store {
       })),
       runs: withTestMode(saved.runs ?? [], saved.automations ?? []),
       slack: { ...base.slack, ...saved.slack },
+      // Before v1.46.0 the scenarios' calls were not checked against the sites' apps.
+      calls: { ...base.calls, ...saved.calls },
       // Before v1.22.0 there was no team folder; the app's team id is made once and kept.
       team: { ...base.team, ...saved.team },
       // Before v1.14.0 runs had no report key.
@@ -442,6 +456,27 @@ export class Store {
   savePerfCheck(id: string, check: PerfCheck): void {
     const ids = new Set(this.data.scenarios.items.map((s) => s.id));
     this.data.perfChecks = Object.fromEntries(Object.entries({ ...this.data.perfChecks, [id]: check }).filter(([key]) => ids.has(key)));
+    this.persist();
+  }
+
+  getCalls(): CallsData {
+    return this.data.calls;
+  }
+
+  /**
+   * Saves what a check of one site's app found. Without `missing` (the site could not be read, or it still runs the
+   * version checked last time) the last list stays. A call kept stays kept while it is missing from the same sites.
+   */
+  saveCallSite(site: PerfSite, check: CallsData['sites'][PerfSite], missing?: CallMissing[]): void {
+    const calls = { ...this.data.calls, sites: { ...this.data.calls.sites, [site]: check } };
+    if (missing) calls.missing = { ...calls.missing, [site]: missing };
+    this.data.calls = calls;
+    this.persist();
+  }
+
+  /** Keeps (hides) a call no longer in the app, until the sites missing it change; `null` shows every kept one again. */
+  keepCall(key: string | null): void {
+    this.data.calls = { ...this.data.calls, kept: key === null ? [] : [...new Set([...this.data.calls.kept, key])] };
     this.persist();
   }
 

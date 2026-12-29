@@ -705,6 +705,27 @@ dialog.wide{width:min(860px,96vw)}
 .perf-round>.perf-progress{position:absolute;left:0;right:0;bottom:0}
 .perf-progress i{display:block;min-width:14px;height:100%;background:var(--accent);border-radius:0 4px 4px 0;transition:width 1s linear}
 
+.scn-calls{padding:11px 16px;margin-bottom:12px;border-color:color-mix(in srgb,var(--warn) 45%,var(--line))}
+.scn-calls.quiet{border-color:var(--line)}
+.scn-calls-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.scn-calls-icon{flex:none;display:flex}
+.scn-calls-text{flex:1 1 300px;min-width:0;display:flex;flex-direction:column;font-size:13px}
+.scn-calls-text .hint{overflow-wrap:anywhere}
+.scn-calls-intro{margin:8px 0 0}
+.scn-calls-kept{margin:8px 0 0}
+.scn-call{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+.scn-call p{margin:4px 0 0}
+.scn-call code{overflow-wrap:anywhere}
+.scn-call-head{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.scn-call-what{flex:1 1 320px;min-width:0;display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:13px}
+.scn-call-where{padding:1px 8px;border-radius:999px;color:var(--c);background:var(--cb);font-size:11.5px;font-weight:600;white-space:nowrap}
+.scn-call-actions{display:flex;gap:6px;flex-wrap:wrap}
+.scn-call-form{border:0;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+.scn-call-form legend{font-size:12.5px;font-weight:600;padding:0;margin-bottom:4px}
+.scn-call-form label.check{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
+.scn-call-other{flex:1 1 260px;min-width:0;font-family:var(--mono,ui-monospace,monospace);font-size:12.5px}
+.scn-call-confirm{margin-top:6px;padding:10px 12px;border-radius:8px;background:var(--muted-bg)}
+.scn-call-confirm .scn-call-actions{margin-top:8px}
 .scn-care{padding:11px 16px;margin-bottom:18px}
 .scn-care-row{display:flex;gap:8px 32px;flex-wrap:wrap}
 .scn-care-item{display:flex;align-items:center;gap:10px;flex:1 1 400px;min-width:0;font-size:13px}

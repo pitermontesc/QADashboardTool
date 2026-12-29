@@ -112,6 +112,22 @@ export const perfTicketSchema = z.object({
   summary: z.string().trim().min(1, 'The issue needs a summary').max(255),
   description: z.string().trim().max(30_000),
 });
+/** A call no longer in a site's app, as the QA picks it (v1.46.0). */
+export const scenarioCallSchema = z.object({
+  scenarioId: z.string().min(1).max(100),
+  method: z.enum(HTTP_METHODS),
+  path: z.string().trim().min(1).max(300),
+});
+/** What the QA confirmed for it: the path that replaces it, or null to remove it from the scenario. */
+export const scenarioCallApplySchema = scenarioCallSchema.extend({
+  to: z
+    .string()
+    .trim()
+    .max(300)
+    .regex(/^\/api\/[^\s?#]*$/, 'The new path starts with /api/ and has no spaces, ? or #')
+    .refine((p) => !p.split('/').includes('..'), 'The new path cannot have ..')
+    .nullable(),
+});
 export const scenarioReviewSchema = z.object({ notes: text(2000) });
 export const scenarioImportSchema = z.object({
   items: z.array(scenarioInputSchema).max(1000),

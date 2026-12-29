@@ -1,7 +1,7 @@
 import type {
   ActivityItem, AppState, AssistantReply, AssistantTurn, Automation, Backup, BackupList, JiraConfigInput, JiraState, Lang, QaPerson, QaProfile, QaTester, QueueItem, TeamView, ReportBugEdit, SetupState, Settings, TestRun, TestRunInput,
   ApprovalDefaults, SlackState, TesterApprovals, Verdict,
-  PerfLive, PerfSite, PerfState, Scenario, ScenarioInput, ScenariosState,
+  CallFilesOutcome, HttpMethod, PerfLive, PerfSite, PerfState, Scenario, ScenarioInput, ScenariosState,
 } from '../shared/types';
 import type { ReportSpan, SavedReportList, WorkReportFile } from '../shared/workReport';
 import type { SiteLoginList, SiteLoginResult } from '../shared/siteLogin';
@@ -51,6 +51,15 @@ export const api = {
   perfLive: () => request<PerfLive>('GET', '/api/scenario-checks/live'),
   /** One scenario's check, or all of them. */
   stopScenarioChecks: (id?: string) => request<PerfState>('DELETE', `/api/scenario-checks${id ? `/${encodeURIComponent(id)}` : ''}`),
+  /** Checks now whether the scenarios' calls are still in each site's app. */
+  checkCalls: () => request<PerfState>('POST', '/api/scenario-calls/check', {}),
+  /** What the QA confirmed for a call the app no longer makes: the path that replaces it, or null to remove it. */
+  applyCall: (call: { scenarioId: string; method: HttpMethod; path: string }, to: string | null) =>
+    request<{ scenario: Scenario; files: CallFilesOutcome; perf: PerfState }>('POST', '/api/scenario-calls/apply', { ...call, to }),
+  /** Keeps a call as it is, until the sites missing it change. */
+  keepCall: (call: { scenarioId: string; method: HttpMethod; path: string }) => request<PerfState>('POST', '/api/scenario-calls/keep', call),
+  /** Shows again every call kept. */
+  showKeptCalls: () => request<PerfState>('DELETE', '/api/scenario-calls/kept'),
   saveScenarioModules: (modules: string[]) => request<ScenariosState>('PUT', '/api/scenario-modules', { modules }),
   reviewScenarios: (notes: string) => request<ScenariosState>('POST', '/api/scenario-reviews', { notes }),
   importScenarios: (items: ScenarioInput[], modules: string[], mode: 'merge' | 'replace') =>

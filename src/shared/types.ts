@@ -715,6 +715,53 @@ export interface PerfLiveScenario {
   lines: { at: number; text: string }[];
 }
 
+/** A call of a scenario that the app one site runs no longer makes, as `tools/callcheck.py` found it (v1.46.0). */
+export interface CallMissing {
+  scenarioId: string;
+  method: HttpMethod;
+  path: string;
+  /** The words of its path the app's code no longer has (close-preview). */
+  words: string[];
+  /** Paths of the same service that look most like it, with its variable names. */
+  suggestions: string[];
+}
+
+/** The last check of one site's app: which version (its main-*.js) and when. */
+export interface CallSiteCheck {
+  bundle: string;
+  checkedAt: number;
+  /** Why the last try could not read the site; the result before it stays. */
+  error?: string;
+}
+
+/** A call no longer in the app of one site or both, for the QA to confirm what to do. */
+export interface CallChange {
+  scenarioId: string;
+  method: HttpMethod;
+  path: string;
+  /** The sites whose app no longer makes it. */
+  sites: PerfSite[];
+  words: string[];
+  suggestions: string[];
+}
+
+/** What changed in performance/ once a QA confirmed a call: the plans rebuilt, the ones to change by hand (v1.46.0). */
+export type CallFilesOutcome =
+  | { rebuilt: string[]; byHand: string[]; notInFiles: number; errors: string[] }
+  | { problem: 'no-folder' | 'no-script' | 'no-python' | 'no-site' | 'failed'; message: string };
+
+/** Whether the scenarios' calls are still in the app each site runs (v1.46.0). */
+export interface CallsState {
+  running: boolean;
+  /** Why it cannot check: no performance/ folder (or one without tools/callcheck.py), or no python3. */
+  problem: 'no-folder' | 'no-script' | 'no-python' | null;
+  sites: Partial<Record<PerfSite, CallSiteCheck>>;
+  /** Without the ones a QA kept. */
+  changes: CallChange[];
+  /** How many a QA kept: they come back when the sites missing them change. */
+  kept: number;
+}
+
 export interface PerfState {
   running: { scenarioId: string; startedAt: number; site?: PerfSite } | null;
   /** Scenarios waiting for their turn: they are checked one at a time. */
@@ -725,6 +772,8 @@ export interface PerfState {
   problems: Record<string, PerfProblem>;
   /** By scenario id. */
   checks: Record<string, PerfCheck>;
+  /** Whether the scenarios' calls are still in each site's app (v1.46.0). */
+  calls?: CallsState;
 }
 
 export interface AppState {
