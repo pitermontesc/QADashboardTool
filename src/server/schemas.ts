@@ -135,6 +135,13 @@ export const scenarioImportSchema = z.object({
   mode: z.enum(['merge', 'replace']).default('merge'),
 });
 
+/** An answer of a scenario's call whose new shape the QA accepts, on one site (v1.47.0). */
+export const scenarioAnswerSchema = z.object({
+  scenarioId: z.string().min(1).max(100),
+  site: z.enum(PERF_SITES),
+  call: z.string().min(1).max(400),
+});
+
 export const runInputSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date').refine(isRealDate, 'Invalid date'),
   typeId: z.string().min(1),

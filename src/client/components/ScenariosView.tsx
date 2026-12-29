@@ -13,6 +13,7 @@ import { useLang, useText } from '../i18n';
 import { useNow } from '../useNow';
 import { Icon } from './icons';
 import type { PerfJira } from './PerfCheckPanel';
+import { AnswerChangesPanel } from './AnswerChangesPanel';
 import { CallChangesPanel } from './CallChangesPanel';
 import { PerfRound } from './PerfRound';
 import { ScenarioForm, emptyScenario } from './ScenarioForm';
@@ -367,6 +368,8 @@ export function ScenariosView({ scenarios, translating, perf, onChange, onPerf, 
           onError={onError}
         />
       )}
+
+      {perf?.answers && onPerf && <AnswerChangesPanel answers={perf.answers} items={scenarios.items} onPerf={onPerf} onNotice={onNotice} onError={onError} />}
 
       <div className="card scn-care">
         <div className="scn-care-row">

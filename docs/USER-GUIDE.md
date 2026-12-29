@@ -661,6 +661,14 @@ The **Scenarios** view (`⌘5`) keeps the critical and main flows of the app und
 - **Keep as is** hides the call while the same sites miss it: it comes back if another site stops having it too. **Show them again** brings back the ones you kept.
 - It needs the `avm-perf` copy with `tools/callcheck.py` and Python 3; the box says what is missing.
 
+**Answers that changed.** The answers change too: a field renamed, gone, or sent as text instead of a number. A script that reads a field that is gone fails, and the check alone does not say why. Each 1-user check now notes the shape of each call's answers that went well: the name and type of each field, never its values. The first shape seen of a call on a site is the accepted one; when a later check sees another, the **Scenarios** view lists it in a box under the calls box:
+
+- The scenario, the call, the site and when it was seen, and the fields **no longer there**, the ones that **changed type** (`total (number → string)`) and the **new** ones.
+- Whether the script reads a field that is gone or changed type. If it does, the box says so and where the script is (`parts/part-list.jmx`): change it in `performance/` and check the scenario again. If it does not, check whether the change matters to the scenario. Only new fields do not affect the script.
+- A field under an empty list or a null object is not counted as gone, since nothing is known of it, and a field that comes as null has not changed type.
+- **Accept the new answer…** says that the next checks on that site will compare the call with it, and warns if the script still reads a field that is gone; nothing changes until you click **Confirm**. An answer back to the accepted shape leaves the list by itself. Test and Stage keep their own.
+- It needs the `avm-perf` copy whose `check.py` says the shape of the answers.
+
 **Report for dev.** When a check finds something (a call that fails, one over the limit, or one clearly slower than its baseline), the app saves a report for the developers and the notice at the end says so. Open the scenario: the red **Report for dev** box says what was found and where the file is (`~/Library/Application Support/QA Dashboard/perf-reports/`, one HTML page per check, named with the date, the script and `-stage` for Stage). The report has the site, when it ran, the scenario's SLA and limit, the findings (failing calls with their HTTP codes and first answer, calls over the limit, calls slower than their baseline), what the user does, every call with its times, the command to repeat it in `avm-perf` and the notes that matter (1 user, no baselines on Stage, writes). A clean check saves nothing.
 
 - **Copy** copies it with its format, to paste in Jira or Slack. **Save** downloads the same page, to attach it or send it.

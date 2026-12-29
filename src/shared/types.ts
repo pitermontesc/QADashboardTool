@@ -762,6 +762,39 @@ export interface CallsState {
   kept: number;
 }
 
+/**
+ * The shape of a call's answer as a 1-user check saw it: each field's path (`$.items[].id`) and its JSON types
+ * (`number`, `string|null`…), never a value. A key that is not a name (an id, a date) is written `*` (v1.47.0).
+ */
+export type AnswerShape = Record<string, string>;
+
+/** A field whose JSON type changed: it was a number and now comes as a string, for example. */
+export interface AnswerRetyped {
+  path: string;
+  was: string;
+  now: string;
+}
+
+/**
+ * An answer of a scenario's call that no longer has the shape the QA accepted, on one site, for the QA to confirm
+ * (v1.47.0). Fields that come empty (an empty list, a null object) count as unknown, not gone.
+ */
+export interface AnswerChange {
+  scenarioId: string;
+  site: PerfSite;
+  /** The call as the plan names it: "GET /api/assets/{assetId}". */
+  call: string;
+  /** The check that saw it. */
+  at: number;
+  gone: string[];
+  added: string[];
+  retyped: AnswerRetyped[];
+  /** Of the gone or retyped fields, the ones the scenario's script reads: the check likely fails until it changes. */
+  read: string[];
+  /** The script that reads them, inside performance/ (assets/asset-detail.jmx). */
+  script: string;
+}
+
 export interface PerfState {
   running: { scenarioId: string; startedAt: number; site?: PerfSite } | null;
   /** Scenarios waiting for their turn: they are checked one at a time. */
@@ -774,6 +807,8 @@ export interface PerfState {
   checks: Record<string, PerfCheck>;
   /** Whether the scenarios' calls are still in each site's app (v1.46.0). */
   calls?: CallsState;
+  /** Answers that no longer have the shape the QA accepted (v1.47.0). */
+  answers?: AnswerChange[];
 }
 
 export interface AppState {

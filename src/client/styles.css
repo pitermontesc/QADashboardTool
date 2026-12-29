@@ -726,6 +726,9 @@ dialog.wide{width:min(860px,96vw)}
 .scn-call-other{flex:1 1 260px;min-width:0;font-family:var(--mono,ui-monospace,monospace);font-size:12.5px}
 .scn-call-confirm{margin-top:6px;padding:10px 12px;border-radius:8px;background:var(--muted-bg)}
 .scn-call-confirm .scn-call-actions{margin-top:8px}
+.scn-answer-fields{margin:6px 0 0;padding-left:18px;font-size:12.5px}
+.scn-answer-fields li{margin:2px 0}
+.scn-answer-fields code{overflow-wrap:anywhere}
 .scn-care{padding:11px 16px;margin-bottom:18px}
 .scn-care-row{display:flex;gap:8px 32px;flex-wrap:wrap}
 .scn-care-item{display:flex;align-items:center;gap:10px;flex:1 1 400px;min-width:0;font-size:13px}

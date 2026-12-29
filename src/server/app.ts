@@ -13,6 +13,7 @@ import { perfLimitMs, stopsRound } from '../shared/perf.js';
 import { PERF_SITE_LABEL, hasFindings, perfFindings, perfReport } from '../shared/perfReport.js';
 import { runPerfCheck, type PerfChecker, type PerfHandle } from './perfCheck.js';
 import { callChanges, callKey, callsFingerprint, runCallCheck, type CallApplyOutcome, type CallChecker } from './callCheck.js';
+import { acceptAnswer, answerChanges, seeAnswers } from './answers.js';
 import { SKILL_KINDS, checkSkill, launchBlocker, probeSetup, profileFacts, readyFacts, setupState, skillOf, type SetupFacts, type SetupProbe, type SkillRename } from './setup.js';
 import {
   activeSprint, assignIssue, attachFile, attachmentNames, createIssue, fetchAssignee, fetchJiraMyself, fetchJiraTickets, fetchSprints, fetchTcsCreated, isLinkedTo, linkIssues,
@@ -37,7 +38,7 @@ import { VERDICTS_BY_KIND, automationTitle, handOffTcItems, jiraInstruction, rep
 import {
   automationResultSchema, backupSchema, type AutomationResult, bugsCreateSchema, jiraConfigSchema, reportBugsEditSchema, reportTranslationSchema, runInputSchema, settingsSchema,
   slackConfigSchema, testerApprovalsSchema, verdictEditSchema,
-  scenarioImportSchema, scenarioInputSchema, scenarioModulesSchema, scenarioChecksSchema, perfTicketSchema, scenarioReviewSchema, scenarioTextSchema, scenarioCallSchema, scenarioCallApplySchema,
+  scenarioImportSchema, scenarioInputSchema, scenarioModulesSchema, scenarioChecksSchema, perfTicketSchema, scenarioReviewSchema, scenarioTextSchema, scenarioCallSchema, scenarioCallApplySchema, scenarioAnswerSchema,
 } from './schemas.js';
 import { REPORT_SPANS, buildWorkReport, isEmptyReport, periodFileName, periodName, reportPeriod, sprintPeriod, workReportHtml, workReportText, type ReportPeriod, type WorkReport } from '../shared/workReport.js';
 import { listSavedReports, saveFinishedReports, unsavedPeriods } from './workReports.js';
@@ -548,6 +549,7 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     problems: perfProblems,
     checks: store.getState().perf.checks,
     calls: callsState(),
+    answers: answerChanges(store.getAnswers(), store.getState().scenarios.items),
   });
   const scenarioOf = (id: string) => store.getState().scenarios.items.find((s) => s.id === id);
   const planOf = (id: string): string | null => {
@@ -606,6 +608,12 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
           };
           const report = scenario ? saveDevReport(scenario, check) : null;
           store.savePerfCheck(id, report ? { ...check, report } : check);
+          // The shape of each answer that went well, against the one the QA accepted (v1.47.0).
+          if (outcome.answers) {
+            store.saveAnswers(seeAnswers(store.getAnswers(), site, id, outcome.answers, finishedAt));
+            const changed = store.getAnswers().changed.filter((c) => c.scenarioId === id && c.site === site).length;
+            log.info('answers.seen', { plan, site, calls: Object.keys(outcome.answers).length, changed });
+          }
           log.info('perf.end', { plan, site, seconds, ok: outcome.ok, calls: outcome.calls.length, failing: outcome.calls.filter((c) => c.failed > 0).length, report: report !== null });
         }
         nextCheck();
@@ -813,6 +821,19 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     });
     res.json({ scenario: updated, files, perf: perfState() });
     translateScenarios(lang());
+  });
+
+  /**
+   * The QA accepts the new shape of a call's answer on a site: the next checks compare with it. Nothing else
+   * changes: when the script reads a field that is gone, the QA changes the script in performance/ (v1.47.0).
+   */
+  api.post('/scenario-answers/accept', (req, res) => {
+    const body = scenarioAnswerSchema.parse(req.body);
+    const next = acceptAnswer(store.getAnswers(), body);
+    if (!next) throw new HttpError(404, 'That answer is no longer on the list: check the scenario again');
+    store.saveAnswers(next);
+    log.info('answers.accepted', { plan: planOf(body.scenarioId), site: body.site, call: body.call });
+    res.json(perfState());
   });
 
   /** Keeps a call as it is (a script that asks both versions, a site not updated yet), until the sites missing it change. */

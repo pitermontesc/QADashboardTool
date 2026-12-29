@@ -12,6 +12,7 @@ import { buildTeamFile, writeTeamFile } from './team.js';
 import { appVersion } from './updates.js';
 import { automationTitle, runText } from './automation.js';
 import type { PerfChecker, PerfOutcome } from './perfCheck.js';
+import type { AnswersSeen } from './answers.js';
 import type { CallChecker } from './callCheck.js';
 import type { ClaudeLauncher, ReportTranslator, ScenarioTranslator } from './claudeRunner.js';
 import type { AssistantRunner } from './assistant.js';
@@ -703,8 +704,31 @@ export const demoAssistant: AssistantRunner = async ({ context, messages, lang }
   };
 };
 
+/** How many times the demo checked each plan on each site: from the second, an answer comes with another shape. */
+const demoChecked = new Map<string, number>();
+
+/**
+ * The shapes of the demo plan's answers. The first check is the one accepted; from the second, the list renames
+ * `partNumber` (which the plan reads) to `number` and sends `total` as text, so the box of changed answers shows.
+ */
+function demoAnswers(again: boolean): AnswersSeen {
+  return {
+    'GET /api/items/page/': {
+      shape: {
+        $: 'object', '$.items': 'array', '$.items[]': 'object', '$.items[].id': 'number', '$.items[].description': 'string|null',
+        ...(again ? { '$.items[].number': 'string', '$.total': 'string' } : { '$.items[].partNumber': 'string', '$.total': 'number' }),
+        '$.nextCursor': 'null|string',
+      },
+      reads: ['JsonSlurper', 'items', 'id', 'partNumber', 'vars', 'put'],
+    },
+    'GET /api/item-types/': { shape: { $: 'array', '$[]': 'object', '$[].id': 'number', '$[].name': 'string' }, reads: [] },
+  };
+}
+
 /** The demo's 1-user check: sample times after a few seconds, with no JMeter and no site. */
 const demoPerfCheck: PerfChecker = (plan, _writes, site = 'test', onLine) => {
+  const key = `${site} ${plan}`;
+  const again = (demoChecked.get(key) ?? 0) > 0;
   const call = (name: string, medianMs: number, maxMs: number, referenceMs: number, kb: number): PerfCall => ({ name, times: 8, failed: 0, medianMs, maxMs, referenceMs, kb, why: '' });
   const calls = [call('GET /api/items/page/', 194, 1763, 534, 3.3), call('GET /api/manufacturers/', 744, 2134, 533, 157.7), call('GET /api/item-types/', 141, 149, 146, 2.4)];
   // What check.py says while it runs, a line every 300 ms: the sign-in, then each call of the plan.
@@ -726,7 +750,10 @@ const demoPerfCheck: PerfChecker = (plan, _writes, site = 'test', onLine) => {
   let stop: () => void = () => undefined;
   const timers: ReturnType<typeof setTimeout>[] = said.map((line, i) => setTimeout(() => onLine?.(line), i * 300));
   const done = new Promise<PerfOutcome>((resolve) => {
-    const timer = setTimeout(() => resolve({ ok: true, calls }), 6_000);
+    const timer = setTimeout(() => {
+      demoChecked.set(key, (demoChecked.get(key) ?? 0) + 1);
+      resolve({ ok: true, calls, answers: demoAnswers(again) });
+    }, 6_000);
     stop = () => {
       clearTimeout(timer);
       timers.forEach(clearTimeout);

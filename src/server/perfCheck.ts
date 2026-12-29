@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import type { PerfCall, PerfProblem, PerfSite } from '../shared/types.js';
+import { MAX_FIELDS, type AnswersSeen } from './answers.js';
 
 /** The check script, inside the folder of the performance scripts (the private `avm-perf` repository). */
 const SCRIPT = path.join('tools', 'check.py');
@@ -13,8 +14,11 @@ const MAX_CHECK_MS = 8 * 60_000;
 /** An app opened from Finder does not get Homebrew's folders in its PATH. */
 const BIN_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
 
-/** What a check found: the calls of the plan, where it ran and its results folder, or why the plan was not checked. */
-export type PerfOutcome = { ok: boolean; calls: PerfCall[]; where?: string; folder?: string } | { problem: PerfProblem };
+/**
+ * What a check found: the calls of the plan, where it ran and its results folder, or why the plan was not checked.
+ * `answers` is the shape of each call's answers that went well, when the script says it (v1.47.0).
+ */
+export type PerfOutcome = { ok: boolean; calls: PerfCall[]; where?: string; folder?: string; answers?: AnswersSeen } | { problem: PerfProblem };
 
 export interface PerfHandle {
   done: Promise<PerfOutcome>;
@@ -61,6 +65,9 @@ export function findPerfFolder(from = path.dirname(fileURLToPath(import.meta.url
 const callSchema = z.object({
   name: z.string(), group: z.boolean(), times: z.number(), failed: z.number(), medianMs: z.number(), maxMs: z.number(),
   referenceMs: z.number().nullable(), kb: z.number(), why: z.string(), codes: z.array(z.string()).optional(),
+  // Field paths and JSON types of its answers, and the words of the plan that read them (v1.47.0).
+  shape: z.record(z.string().max(400), z.string().max(80)).optional(),
+  reads: z.array(z.string().max(100)).optional(),
 });
 const resultSchema = z.union([
   z.object({ error: z.string() }),
@@ -89,13 +96,25 @@ export function readPerfResult(plan: string, stdout: string): PerfOutcome {
   const signIn = plans.find((p) => p.name === 'login');
   if (!result) return { problem: signIn && !signIn.ok ? 'sign-in' : 'failed' };
   // Each plan signs in too, to get its token: those requests are not part of the scenario.
-  const calls = result.calls.filter((c) => !c.group && !c.name.startsWith('[login]')).map(({ group: _group, codes, ...call }) => ({
+  const own = result.calls.filter((c) => !c.group && !c.name.startsWith('[login]'));
+  const answers: AnswersSeen = {};
+  for (const c of own) {
+    if (c.shape && Object.keys(c.shape).length) {
+      answers[c.name] = { shape: Object.fromEntries(Object.entries(c.shape).slice(0, MAX_FIELDS)), reads: (c.reads ?? []).slice(0, MAX_FIELDS) };
+    }
+  }
+  const calls = own.map(({ group: _group, codes, shape: _shape, reads: _reads, ...call }) => ({
     ...call,
     why: call.why.slice(0, 500),
     ...(codes ? { codes: codes.slice(0, 10).map((c) => c.slice(0, 10)) } : {}),
   }));
   if (result.problem || calls.length === 0) return { problem: /no token/.test(result.problem) ? 'sign-in' : 'failed' };
-  return { ok: result.ok, calls, ...(where ? { where: where.slice(0, 200) } : {}), ...(folder ? { folder: folder.slice(0, 200) } : {}) };
+  return {
+    ok: result.ok, calls,
+    ...(where ? { where: where.slice(0, 200) } : {}),
+    ...(folder ? { folder: folder.slice(0, 200) } : {}),
+    ...(Object.keys(answers).length ? { answers } : {}),
+  };
 }
 
 /**

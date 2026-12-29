@@ -13,6 +13,7 @@ import {
   type CallMissing, type CallSiteCheck, type PerfCheck, type PerfSite, type Scenario, type ScenarioInput, type ScenarioText, type ScenariosState,
 } from '../shared/types.js';
 import { MAX_SCENARIO_REVIEWS, sameScenarioText, scenarioText, withScenarioText } from '../shared/scenarios.js';
+import { type AnswersData, keepScenarios } from './answers.js';
 
 export interface JiraCredentials {
   site: string;
@@ -58,6 +59,8 @@ interface StoreData {
   perfChecks: Record<string, PerfCheck>;
   /** What the last check of each site's app found of the scenarios' calls (v1.46.0). */
   calls: CallsData;
+  /** The shape the QA accepted for each answer of the scenarios' calls, and the ones that differ (v1.47.0). */
+  answers: AnswersData;
   /**
    * Slack Incoming Webhook for the one-line bug notices (v1.44.0). A secret like the Jira token: kept
    * here, not in the settings, so it never reaches the UI, an export or the team folder.
@@ -95,6 +98,7 @@ const emptyData = (): StoreData => ({
   scenarios: { items: [], modules: [], reviews: [] },
   perfChecks: {},
   calls: { sites: {}, missing: {}, kept: [] },
+  answers: { accepted: [], changed: [] },
   slack: { webhook: '' },
 });
 
@@ -267,6 +271,8 @@ export class Store {
       slack: { ...base.slack, ...saved.slack },
       // Before v1.46.0 the scenarios' calls were not checked against the sites' apps.
       calls: { ...base.calls, ...saved.calls },
+      // Before v1.47.0 the checks did not look at the answers.
+      answers: { ...base.answers, ...saved.answers },
       // Before v1.22.0 there was no team folder; the app's team id is made once and kept.
       team: { ...base.team, ...saved.team },
       // Before v1.14.0 runs had no report key.
@@ -471,6 +477,16 @@ export class Store {
     const calls = { ...this.data.calls, sites: { ...this.data.calls.sites, [site]: check } };
     if (missing) calls.missing = { ...calls.missing, [site]: missing };
     this.data.calls = calls;
+    this.persist();
+  }
+
+  getAnswers(): AnswersData {
+    return this.data.answers;
+  }
+
+  /** Saves the answers' shapes, without those of scenarios that no longer exist. */
+  saveAnswers(answers: AnswersData): void {
+    this.data.answers = keepScenarios(answers, new Set(this.data.scenarios.items.map((s) => s.id)));
     this.persist();
   }
 

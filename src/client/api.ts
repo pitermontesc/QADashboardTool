@@ -60,6 +60,8 @@ export const api = {
   keepCall: (call: { scenarioId: string; method: HttpMethod; path: string }) => request<PerfState>('POST', '/api/scenario-calls/keep', call),
   /** Shows again every call kept. */
   showKeptCalls: () => request<PerfState>('DELETE', '/api/scenario-calls/kept'),
+  /** The new shape of a call's answer on a site becomes the one the next checks compare with (v1.47.0). */
+  acceptAnswer: (answer: { scenarioId: string; site: PerfSite; call: string }) => request<PerfState>('POST', '/api/scenario-answers/accept', answer),
   saveScenarioModules: (modules: string[]) => request<ScenariosState>('PUT', '/api/scenario-modules', { modules }),
   reviewScenarios: (notes: string) => request<ScenariosState>('POST', '/api/scenario-reviews', { notes }),
   importScenarios: (items: ScenarioInput[], modules: string[], mode: 'merge' | 'replace') =>
