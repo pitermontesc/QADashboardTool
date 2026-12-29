@@ -4,6 +4,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.47.0] - 2026-12-29
+
 ### Added
 - **Answers that changed.** The app under test changes its answers too (a field renamed, gone, or sent as text instead of a number), and a script that reads a field that is gone fails without saying why. Each 1-user check now notes the shape of each call's answers that went well: the name and JSON type of each field, never its values. The first shape seen of a call on a site is the accepted one. When a later check sees another, a box in **Scenarios** lists it: the scenario, the call, the site, the fields no longer there, with another type or new, and whether the script reads one that is gone, with the script to change. A field under an empty list or a null object is not counted as gone, and null is no type change. **Accept the new answer…** makes it the one the next checks compare with, once you confirm it; an answer back to the accepted shape leaves the list by itself. Test and Stage keep their own. Needs the `avm-perf` copy whose `check.py` says the shape of the answers.
 
