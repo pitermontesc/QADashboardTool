@@ -21,6 +21,8 @@ import { Icon } from './icons';
 import { findType, JiraStatus, MOD, ResultPill, ticketTone } from './ui';
 import { TodayPanel } from './TodayPanel';
 import { KpiDetailDialog, type KpiDetail } from './KpiDetailDialog';
+import { SmokeCoverageDialog } from './SmokeCoverageDialog';
+import { SMOKE_AREAS } from '../../shared/smokeCoverage';
 import { bestWeek, bucketSummaries, change, dayStreak, nextStep, previousPeriod, type Change } from '../../shared/momentum';
 import { DEFAULT_DAILY_GOAL } from '../../shared/defaults';
 
@@ -91,6 +93,8 @@ const TEXT = {
     runRegression: 'Ejecutar regresión',
     smokeTitle: (url: string) => `Corre Claude Code en segundo plano con el smoke en ${url}`,
     smokeOn: (site: string) => `Smoke en ${site}`,
+    smokeAbout: (n: number) => `${n} áreas · solo camino feliz · no crea datos`,
+    smokeCovers: 'Qué cubre',
     queuedAt: (n: number) => `En cola · #${n}`,
     queuedTitle: 'Espera en la cola de su sitio: empieza cuando el sitio se libere',
     runAnyway: '¿Lanzar igual?',
@@ -169,6 +173,8 @@ const TEXT = {
     runRegression: 'Run regression',
     smokeTitle: (url: string) => `Runs Claude Code in the background with the smoke on ${url}`,
     smokeOn: (site: string) => `Smoke on ${site}`,
+    smokeAbout: (n: number) => `${n} areas · happy path only · creates no data`,
+    smokeCovers: 'What it covers',
     queuedAt: (n: number) => `Queued · #${n}`,
     queuedTitle: 'Waiting in its site queue: it starts when the site is free',
     runAnyway: 'Run anyway?',
@@ -539,6 +545,7 @@ export function Dashboard({
   const [period, setPeriod] = useState<Period>(30);
   /** The number whose breakdown is open, if any. */
   const [detail, setDetail] = useState<KpiDetail | null>(null);
+  const [coverage, setCoverage] = useState(false);
   const lang = useLang();
   const t = useText(TEXT);
   const now = useNow();
@@ -702,6 +709,7 @@ export function Dashboard({
           </div>
         ))}
       </div>
+      {coverage && <SmokeCoverageDialog sites={settings.qa.sites} onClose={() => setCoverage(false)} />}
       {detail && (
         <KpiDetailDialog
           detail={detail}
@@ -752,6 +760,12 @@ export function Dashboard({
                   <div className="meta">{t.noRunsOf(type.name)}</div>
                 )}
                 <div className="meta">{t.countInPeriod(view.inPeriod.filter((r) => r.typeId === type.id).length)}</div>
+                {isSmokeType(type.name) && (
+                  <div className="meta smoke-about">
+                    <span>{t.smokeAbout(SMOKE_AREAS.length)}</span>
+                    <button type="button" className="link-btn" onClick={() => setCoverage(true)}>{t.smokeCovers}</button>
+                  </div>
+                )}
                 {isRegressionType(type.name) && (() => {
                   const active = runningOf(state.automations, 'regression');
                   const waiting = queuedOf(state.queue.items, 'regression');

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { defaultSettings } from '../shared/defaults.js';
 import { addDays, toYmd } from '../shared/dates.js';
+import { SMOKE_AREAS, smokeModuleName } from '../shared/smokeCoverage.js';
 import type {
   Automation, AutomationDetails, AutomationKind, JiraTicket, Lang, PerfCall, ReportModule, ReportTranslation, StepStatus, TestRun, Verdict,
 } from '../shared/types.js';
@@ -47,46 +48,27 @@ interface ReportDef { summary: Bi; build: string; notes: Bi; modules: ModuleDef[
 
 const ok = (es: string, en: string, notes?: Bi): StepDef => [bi(es, en), 'passed', notes];
 
-const SMOKE_MODULES: ModuleDef[] = [
-  { name: bi('Login y Dashboard', 'Login and Dashboard'), status: 'passed', minutes: 1, steps: [
-    ok('La página de login carga', 'Login page loads'),
-    ok('Iniciar sesión con el usuario QA', 'Sign in with the QA user'),
-    ok('El dashboard carga sin errores de consola', 'Dashboard loads with no console errors'),
-  ] },
-  { name: bi('Navegación (menú lateral)', 'Navigation (sidebar)'), status: 'passed', minutes: 1, steps: [
-    ok('El menú lateral abre y cierra', 'Sidebar opens and closes'),
-    ok('Las 10 secciones abren con su URL', 'All 10 sections open with their URL'),
-  ] },
-  { name: bi('Work Orders', 'Work Orders'), status: 'passed', minutes: 1, steps: [
-    ok('La lista de WO carga con filas', 'WO list loads with rows'),
-    ok('Abrir el detalle de un WO', 'Open a WO detail', bi('W287 abre sin errores', 'W287 opens with no errors')),
-    ok('Volver a la lista conserva el filtro', 'Going back keeps the filter'),
-  ] },
-  { name: bi('Purchase Orders', 'Purchase Orders'), status: 'passed', minutes: 1, steps: [
-    ok('La lista de PO carga', 'PO list loads'),
-    ok('Abrir el detalle de un PO', 'Open a PO detail'),
-  ] },
-  { name: bi('Vendors / Customers', 'Vendors / Customers'), status: 'passed', minutes: 1, steps: [
-    ok('La lista de Vendors carga', 'Vendors list loads'),
-    ok('La lista de Customers carga', 'Customers list loads'),
-  ] },
-  { name: bi('Reports', 'Reports'), status: 'passed', minutes: 1, steps: [
-    ok('Se ven las categorías de reportes', 'Report categories are visible'),
-    ok('3 reportes cargan con columnas y datos', '3 reports load with columns and data', bi('Cada uno en menos de 1 s', 'Each one in under 1 s')),
-  ] },
-  { name: bi('Mass Upload / Mass Update', 'Mass Upload / Mass Update'), status: 'passed', minutes: 1, steps: [
-    ok('El paso 1 de ambos wizards abre', 'Step 1 of both wizards opens', bi('No se subió ni actualizó nada', 'Nothing was uploaded or updated')),
-  ] },
-  { name: bi('Admin', 'Admin'), status: 'passed', minutes: 1, steps: [
-    ok('El panel de Admin es accesible', 'Admin panel is reachable'),
-    ok('Audit Trail abre en solo lectura', 'Audit Trail opens read-only'),
-  ] },
+/** Notes the demo's smoke adds to a few steps: [area, step index, notes]. */
+const SMOKE_STEP_NOTES: Array<[number, number, Bi]> = [
+  [3, 1, bi('W287 abre sin errores', 'W287 opens with no errors')],
+  [6, 1, bi('Cada uno en menos de 1 s', 'Each one in under 1 s')],
+  [7, 0, bi('No se subió ni actualizó nada', 'Nothing was uploaded or updated')],
+  [13, 0, bi('Estado vacío correcto en la tienda de prueba', 'Correct empty state in the test shop')],
 ];
+
+/** The demo's smoke: the skill's 22 areas, all passing, each module named "<n>. <area>" as the skill reports it. */
+const SMOKE_MODULES: ModuleDef[] = SMOKE_AREAS.map((area) => ({
+  name: bi(smokeModuleName(area), smokeModuleName(area)),
+  status: 'passed',
+  minutes: 1,
+  steps: area.checks.map((check, i): StepDef => [check, 'passed', SMOKE_STEP_NOTES.find(([n, at]) => n === area.n && at === i)?.[2]]),
+}));
+const SMOKE_STEPS = SMOKE_MODULES.reduce((sum, m) => sum + m.steps.length, 0);
 
 const SMOKE_GO: ReportDef = {
   summary: bi(
-    'Smoke en STG: GO. Las 8 áreas pasan (17 de 17 pasos), sin errores de consola ni bugs.',
-    'Smoke on STG: GO. All 8 areas pass (17 of 17 steps), with no console errors or bugs.',
+    `Smoke en STG: GO. Las 22 áreas pasan (${SMOKE_STEPS} de ${SMOKE_STEPS} pasos), sin errores de consola ni bugs.`,
+    `Smoke on STG: GO. All 22 areas pass (${SMOKE_STEPS} of ${SMOKE_STEPS} steps), with no console errors or bugs.`,
   ),
   build: 'v1.7.1 (main-4F2A9C1B.js)',
   notes: bi(
@@ -102,26 +84,26 @@ const SMOKE_GO: ReportDef = {
  * had warnings, so the newer report shows what changed since.
  */
 const SMOKE_BEFORE_MODULES: ModuleDef[] = SMOKE_MODULES.map((m) => {
-  if (m.name.en === 'Work Orders') {
+  if (m.name.en === '3. Work Orders') {
     return { ...m, status: 'failed', steps: [m.steps[0]!, [bi('Abrir el detalle de un WO', 'Open a WO detail'), 'failed', bi('W287 muestra una pantalla en blanco (500 en /api/work-orders/287)', 'W287 shows a blank screen (500 on /api/work-orders/287)')], m.steps[2]!] };
   }
-  if (m.name.en === 'Reports') {
+  if (m.name.en === '6. Reports') {
     return { ...m, warning: true, notes: bi('WARN: los 3 reportes cargan, pero Indirect Labor tarda unos 9 s.', 'WARN: the 3 reports load, but Indirect Labor takes about 9 s.') };
   }
-  if (m.name.en === 'Vendors / Customers') {
+  if (m.name.en === '5. Vendors / Customers') {
     return { ...m, warning: true, notes: bi('WARN: la búsqueda de Customers ignora las tildes («Peña» no encuentra «Pena»).', 'WARN: the Customers search ignores accents ("Peña" does not find "Pena").') };
   }
   return m;
 });
 const SMOKE_BEFORE: ReportDef = {
   summary: bi(
-    'Smoke en STG: NO-GO. 7 de 8 áreas pasan (2 con advertencias); el detalle de los Work Orders da una pantalla en blanco. Se reportó 1 bug.',
-    'Smoke on STG: NO-GO. 7 of 8 areas pass (2 with warnings); the Work Order detail shows a blank screen. 1 bug was reported.',
+    'Smoke en STG: NO-GO. 21 de 22 áreas pasan (2 con advertencias); el detalle de los Work Orders da una pantalla en blanco. Se reportó 1 bug.',
+    'Smoke on STG: NO-GO. 21 of 22 areas pass (2 with warnings); the Work Order detail shows a blank screen. 1 bug was reported.',
   ),
   build: 'v1.7.0 (main-91C3E0AA.js)',
   notes: SMOKE_GO.notes,
   modules: SMOKE_BEFORE_MODULES,
-  bugs: [{ title: bi('El detalle del WO W287 da una pantalla en blanco (500)', 'The detail of WO W287 shows a blank screen (500)'), severity: 'Critical', key: 'AVM-7049', module: bi('Work Orders', 'Work Orders') }],
+  bugs: [{ title: bi('El detalle del WO W287 da una pantalla en blanco (500)', 'The detail of WO W287 shows a blank screen (500)'), severity: 'Critical', key: 'AVM-7049', module: bi('3. Work Orders', '3. Work Orders') }],
 };
 
 const REGRESSION_NOGO: ReportDef = {
@@ -530,8 +512,9 @@ const SCRIPT: Record<AutomationKind, Array<[Bi, boolean]>> = {
     [bi('navigate: /work-orders', 'navigate: /work-orders'), true],
     [bi('Work Orders OK: lista, detalle y filtro. Ahora Purchase Orders y Vendors.', 'Work Orders OK: list, detail and filter. Now Purchase Orders and Vendors.'), false],
     [bi('navigate: /reports', 'navigate: /reports'), true],
-    [bi('Reports carga los 3 reportes. Reviso los wizards y Admin.', 'Reports loads all 3 reports. Checking the wizards and Admin.'), false],
-    [bi('Recorrido completo: 8 de 8 áreas pasan. Envío el reporte al dashboard.', 'Run complete: 8 of 8 areas pass. Sending the report to the dashboard.'), false],
+    [bi('Reports carga los 3 reportes. Reviso los wizards, Admin, Assets, Parts y Accounting.', 'Reports loads all 3 reports. Checking the wizards, Admin, Assets, Parts and Accounting.'), false],
+    [bi('navigate: /fuels', 'navigate: /fuels'), true],
+    [bi('Recorrido completo: 22 de 22 áreas pasan. Envío el reporte al dashboard.', 'Run complete: 22 of 22 areas pass. Sending the report to the dashboard.'), false],
   ],
   regression: [
     [bi('Leo los casos del test run en testomat.io.', 'Reading the test run cases from testomat.io.'), false],
@@ -557,8 +540,8 @@ for (const steps of Object.values(SCRIPT)) for (const [text] of steps) remember(
 function simulatedResult(kind: AutomationKind, target: string, lang: Lang, minutes: number) {
   if (kind === 'smoke') {
     const def = { ...SMOKE_GO, summary: remember(bi(
-      `Smoke en ${target}: GO. Las 8 áreas pasan (17 de 17 pasos), sin errores de consola ni bugs.`,
-      `Smoke on ${target}: GO. All 8 areas pass (17 of 17 steps), with no console errors or bugs.`,
+      `Smoke en ${target}: GO. Las 22 áreas pasan (${SMOKE_STEPS} de ${SMOKE_STEPS} pasos), sin errores de consola ni bugs.`,
+      `Smoke on ${target}: GO. All 22 areas pass (${SMOKE_STEPS} of ${SMOKE_STEPS} steps), with no console errors or bugs.`,
     )) };
     return { verdict: 'GO', ...counts(def), minutes, summary: def.summary[lang], details: details(def, lang) };
   }

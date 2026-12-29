@@ -4,6 +4,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **What the smoke covers.** The Smoke card now says what the smoke is (**22 areas · happy path only · creates no data**), and **What it covers** opens the 22 areas grouped by priority with what each one checks, which failures make the run NO-GO (Core and Critical, areas 1-11) and which only GO W/C (High and Medium, 12-22), what a smoke does not cover (records created or changed, calculations, permissions per role, integrations, uploads, mobile, performance) and QA next to STG with each site's URL. The demo's smoke reports now have the 22 areas, named as the skill reports them (**1. Login + Dashboard** … **22. Tools**), so its changes since the previous smoke compare area by area. Goes with `avm-qa-skills` 2.6.0, whose smoke tester knows QA at test.alpinedatasolutions.com, runs unattended when the app launches it and reports one module per area.
+
 ## [1.47.0] - 2026-12-29
 
 ### Added

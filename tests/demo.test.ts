@@ -8,6 +8,7 @@ import { demoAppOptions, seedDemoData } from '../src/server/demo';
 import { automationDetailsSchema, runInputSchema } from '../src/server/schemas';
 import { Store } from '../src/server/store';
 import type { AppState, Automation } from '../src/shared/types';
+import { SMOKE_AREAS, smokeModuleName } from '../src/shared/smokeCoverage';
 
 describe('Demo mode', () => {
   const dir = path.join(mkdtempSync(path.join(tmpdir(), 'qa-demo-')), 'data');
@@ -61,7 +62,8 @@ describe('Demo mode', () => {
       return done !== undefined;
     });
     expect(done).toMatchObject({ verdict: 'GO', lang: 'es' });
-    expect(done!.details!.modules).toHaveLength(8);
+    // The skill's 22 areas, each module named as the skill reports it.
+    expect(done!.details!.modules.map((m) => m.name)).toEqual(SMOKE_AREAS.map(smokeModuleName));
     const { body: activity } = await call('GET', `/api/automation/${launched.id}/activity`);
     expect(activity.items.map((i: { kind: string }) => i.kind)).toContain('tool');
     expect(activity.items.at(-1)).toMatchObject({ kind: 'result' });
@@ -93,7 +95,7 @@ describe('Demo mode', () => {
     const s = await state();
     const smoke = s.automations.find((a) => a.kind === 'smoke' && a.lang === 'es' && a.target === 'STG' && a.finishedAt! > Date.now() - 60_000);
     expect(smoke?.translations.en?.summary).toMatch(/^Smoke on STG: GO/);
-    expect(smoke?.translations.en?.details?.modules[0]?.name).toBe('Login and Dashboard');
+    expect(smoke?.translations.en?.details?.modules[0]?.steps[0]?.name).toBe('Login page loads');
     // No Spanish run titles or notes remain after the switch.
     expect(s.runs.filter((r) => /con Claude|Veredicto/.test(`${r.title} ${r.notes}`))).toEqual([]);
   });

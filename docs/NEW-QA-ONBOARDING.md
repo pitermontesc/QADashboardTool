@@ -34,7 +34,7 @@ For another team member to use QA Dashboard and the AVM QA skills with their own
   | Skill | When it runs |
   | --- | --- |
   | `avm-qa-orchestrator` | **Run QA orchestrator** / **Full** on a ticket: validates it with a team of agents (analyst, strategist, impact, executors, regression, edge-case explorer, TC author, bug reporters) |
-  | `avm-smoke-tester` | **Smoke on QA / STG**: happy path after a deploy, GO / NO-GO |
+  | `avm-smoke-tester` | **Smoke on QA / STG**: 22 areas on the happy path after a deploy, no data created; GO, GO W/C, NO-GO or BLOCKED. The Smoke card's **What it covers** lists them |
   | `avm-regression-runner` | **Run regression**: a testomat.io test run against staging |
   | `avm-test-run-creator` | The regression, when no test run is given |
   | `avm-tc-creator`, `avm-tc-board-sync` | The orchestrator, to write the TCs and their `[TC]` items |
@@ -87,7 +87,7 @@ For another team member to use QA Dashboard and the AVM QA skills with their own
 - [ ] **Real app:** click **Refresh from Jira** and check that your tickets appear.
 - [ ] **Real smoke on QA:** launch it from the Smoke card and check that:
   - **Running** appears with the live activity;
-  - it ends in GO, NO-GO or BLOCKED;
+  - it ends in GO, GO W/C, NO-GO or BLOCKED, with one module per area (**1. Login + Dashboard** … **22. Tools**);
   - the report says **Tester: your name**.
 - [ ] **Orchestrator on one of your tickets in On Develop:** check that:
   - the approvals dialog opens first, with the ticket's developer filled in from Jira;

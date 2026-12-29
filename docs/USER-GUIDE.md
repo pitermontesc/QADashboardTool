@@ -417,10 +417,35 @@ Types marked with ★ are highlighted on the dashboard with their latest run (se
 The dashboard's **★ Smoke** card has two buttons, one per site: **▷ Smoke on QA** (test.alpinedatasolutions.com) and **▷ Smoke on STG** (staging.alpinevm.com). Both launch the Claude Code `/avm-qa-skills:avm-smoke-tester` skill, the quick post-deploy smoke test:
 
 1. **Click the button for the site you want to test.** No other input is needed. The app shows the notice **Smoke on QA running in the background** and the button changes to **Running · QA · N min**.
-2. The smoke test walks the happy path of login, navigation, Work Orders, Reports, the Mass Upload/Update wizards, Purchase Orders, Vendors/Customers and Admin, without creating data. It ends with a **GO**, **GO W/C** (GO WITH CAVEATS: nothing failed, but warnings or skipped areas need a look before the release) or **NO-GO** verdict and a markdown summary; you decide where to post it.
-3. When it finishes, **Claude reports the result to the app** and the smoke test is logged automatically (see [Automated QA runs in Runs and on the dashboard](#automated-qa-runs-in-runs-and-on-the-dashboard)).
+2. The smoke test opens **22 areas** on the happy path, without creating data, in about 15 minutes. It runs unattended: it uses the shop already selected, reads the build from the page and asks nothing. If the site shows its login page, the session expired and the run ends **BLOCKED**; sign in again in Claude's Chrome and launch it again.
+3. When it finishes, **Claude reports the result to the app** and the smoke test is logged automatically (see [Automated QA runs in Runs and on the dashboard](#automated-qa-runs-in-runs-and-on-the-dashboard)). Its report has one module per area (**1. Login + Dashboard** … **22. Tools**), so **Changes since the previous smoke** compares them area by area.
 
-If you need both sites, click both buttons: QA and STG run at the same time. If a ticket, the regression or another run is already running on that site, the smoke test waits in the site's queue (see [the run queue](#validate-all-tickets-the-run-queue)). The buttons appear on any test type whose name contains "Smoke" and that is marked with ★. The sites are configured in **Types & settings → Sites & skills** (section 8).
+The card says what the smoke is (**22 areas · happy path only · creates no data**), and **What it covers** opens the full list.
+
+**What it covers.** The same checklist runs on QA and STG:
+
+| Priority | Areas | If one fails |
+|---|---|---|
+| Core | 1. Login + Dashboard · 2. Navigation · 3. Work Orders · 4. Purchase Orders · 5. Vendors / Customers · 6. Reports · 7. Mass Upload / Update (Step 1 only) · 8. Admin | NO-GO |
+| Critical | 9. Assets · 10. Parts · 11. Accounting | NO-GO |
+| High | 12. Estimates · 13. Inventory Counts · 14. Services · 15. Issues · 16. Part Requisitions | GO W/C |
+| Medium | 17. Warranties · 18. Warranty Claims · 19. Fuel · 20. Road Calls · 21. Sales · 22. Tools | GO W/C |
+
+In each area it checks that the list loads, a detail opens and key fields render, with no console errors; on lists with search, that search filters. **It does not cover**: creating, editing, deleting, closing or receiving records; calculations, totals and money rounding; permissions per role (it runs with one user); integrations (LME export contents, emails); uploads past Step 1 of the wizards; mobile layouts; and performance beyond a 10-second warning. Those belong to ticket validation, the regression and the [critical scenarios](#critical-scenarios) (1-user checks).
+
+**QA or STG.**
+
+| | QA | STG |
+|---|---|---|
+| Site | test.alpinedatasolutions.com | staging.alpinevm.com |
+| When | After a deploy to QA, before validating tickets in On Develop | After a deploy to staging, before production |
+| GO means | Ticket validation can go ahead on this build | The release can move toward production |
+| Owns the call | The QA lead | The release manager |
+| Data | Test shops: a correct empty list passes | Close to production: lists should have rows |
+
+**Reading the verdict.** **GO**: every area passed. **GO W/C** (GO WITH CAVEATS): nothing failed in areas 1-11, but there are warnings (slow over 10 s, a console warning, a visual glitch), skipped areas, or a failure in areas 12-22; read them before moving on. **NO-GO**: an area from 1 to 11 failed; the verdict names it. **BLOCKED**: it could not be tested (no browser, expired session, site down). The verdict is QA's recommendation; the person in the table above owns the call.
+
+If you need both sites, click both buttons: QA and STG run at the same time, each with its own verdict. If a ticket, the regression or another run is already running on that site, the smoke test waits in the site's queue (see [the run queue](#validate-all-tickets-the-run-queue)). The buttons appear on any test type whose name contains "Smoke" and that is marked with ★. The sites are configured in **Types & settings → Sites & skills** (section 8).
 
 ### Run the regression with Claude Code
 
