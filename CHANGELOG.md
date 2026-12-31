@@ -4,6 +4,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.50.0] - 2026-12-31
+
 ### Added
 - **What Regression, Functional and Performance cover.** Like the Smoke card, the highlighted **Regression**, **Functional** and **Performance** cards say in one line what the suite is, and **What it covers** opens the details. **Regression** lists the 18 sections it opens first, the order it works in, what it leaves in testomat.io and Jira, and its verdicts, decided by bug severity. **Functional** lists the orchestrator's agents, how many work by ticket size, the data it may change and its verdicts. **Performance** says what the 1-user check measures, how many scenarios only read and how many write, and when the JMeter load tests run. Each says what it does not cover, and which suite covers that instead. Each **What it covers** button is now named after its dialog (**What the smoke covers**, **What the regression covers**…), for screen readers.
 
