@@ -466,6 +466,18 @@ The dashboard's **★ Regression** card has the **▷ Run regression** button. I
 
 The button appears on any test type whose name contains "Regres" and that is marked with ★. The requirements are the same as for the orchestrator (section 4): Claude Code installed and the skill available. The app only accepts testomat.io links or run IDs (the accepted domains are configured in **Sites & skills**).
 
+### What the Regression, Functional and Performance cards cover
+
+Like the Smoke card, the **★ Regression**, **★ Functional** and **★ Performance** cards say in one line what the suite is, and **What it covers** opens the details: what it runs, how, its verdicts and what it does not cover. A type shows it when it is marked with ★ and its name contains "Regres", "Functional" (or "Funcional") or "Performance".
+
+| Suite | Its line | What the dialog adds |
+|---|---|---|
+| **Regression** | 1000+ testomat.io TCs · on STG · may take several sessions | The 18 sections it opens before the first TC, the order it works in (`@smoke` and critical/high first, then the suites the release touched, then the rest), what it leaves in testomat.io and Jira, and its verdicts, decided by bug severity |
+| **Functional** | One ticket at a time · its criteria and what is around it · QA or STG by its status | The orchestrator's agents, how many work by ticket size (S, M, L; **Full** runs them all), the data it may change (only what you approved) and its verdicts |
+| **Performance** | N critical scenarios · 1 user · Test and Stage | What the 1-user check measures (each call against its SLA, failures, answers that changed shape), how many scenarios only read and how many write, and the JMeter load tests, which run only when asked |
+
+Each one also says what belongs to another suite: a ticket's criteria are Functional, the rest of the app is the regression, and response times and load are Performance. Without the ★ on Performance, the **Performance** card has the same **What it covers** link.
+
 ### Automated QA runs in Runs and on the dashboard
 
 **Every run you launch from the app is logged**: the QA orchestrator for a ticket, the smoke test on QA or STG, and the regression.

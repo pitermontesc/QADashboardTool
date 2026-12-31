@@ -39,7 +39,7 @@ describe('What the smoke covers', () => {
   it('the Smoke card describes the smoke and opens its coverage', async () => {
     render(<App />);
     expect(await screen.findByText('22 áreas · solo camino feliz · no crea datos')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Qué cubre' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Qué cubre el smoke' }));
     const dialog = await screen.findByRole('dialog', { name: 'Qué cubre el smoke' });
     const view = within(dialog);
     for (const area of SMOKE_AREAS) expect(view.getByText(`${area.n}. ${area.name}`)).toBeTruthy();
@@ -57,7 +57,7 @@ describe('What the smoke covers', () => {
     const { body: state } = await srv.call('GET', '/api/state');
     await srv.call('PUT', '/api/settings', { ...state.settings, language: 'en' });
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'What it covers' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'What the smoke covers' }));
     const view = within(await screen.findByRole('dialog', { name: 'What the smoke covers' }));
     expect(view.getByText('22 areas · happy path only · creates no data · about 15 min')).toBeTruthy();
     expect(view.getByText('What it does not cover')).toBeTruthy();

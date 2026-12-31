@@ -3,6 +3,7 @@ import { dateTime, formatDmy, relativeDay, relativeTime } from '../../shared/dat
 import { formatMs, perfMinutes, perfOverview, perfProgress, perfSeconds, type PerfOverview, type PerfStatus } from '../../shared/perf';
 import { perfPlan, scenarioIn } from '../../shared/scenarios';
 import type { PerfState, Scenario, TestRun, TestType } from '../../shared/types';
+import { SUITE_COVERAGE } from '../../shared/suiteCoverage';
 import { useLang, useText } from '../i18n';
 import { useNow } from '../useNow';
 import { Icon } from './icons';
@@ -20,6 +21,7 @@ type Parts = Record<(typeof PARTS)[number], (n: number) => string>;
 const TEXT = {
   es: {
     title: 'Performance',
+    covers: 'Qué cubre',
     checked: (n: number, total: number) => `${n} de ${total} escenarios se pueden comprobar con 1 usuario`,
     last: (ago: string) => `última comprobación ${ago}`,
     part: { fail: () => 'con fallos', problem: () => 'sin resultado', slow: (n) => (n === 1 ? 'lento' : 'lentos'), ok: (n) => (n === 1 ? 'responde bien' : 'responden bien'), unchecked: () => 'sin comprobar' } satisfies Parts as Parts,
@@ -43,6 +45,7 @@ const TEXT = {
   },
   en: {
     title: 'Performance',
+    covers: 'What it covers',
     checked: (n: number, total: number) => `${n} of ${total} scenarios can be checked with 1 user`,
     last: (ago: string) => `last check ${ago}`,
     part: { fail: () => 'failing', problem: () => 'without a result', slow: () => 'slow', ok: (n) => (n === 1 ? 'answers well' : 'answer well'), unchecked: () => 'not checked' } satisfies Parts as Parts,
@@ -98,7 +101,7 @@ function CheckAll({ items, perf, ready, writing, onCheck, onOpen, className = ''
  * The Performance suite among the highlighted ones: how the last 1-user checks went and the button to repeat
  * them. A run logged with this type (a load test, say) goes apart: a check is not one.
  */
-export function PerfMajor({ type, last, items, perf, onCheck, onOpen }: Omit<PerfProps, 'perf'> & { perf: PerfState; type: TestType; last: TestRun | undefined }) {
+export function PerfMajor({ type, last, items, perf, onCheck, onOpen, onCoverage }: Omit<PerfProps, 'perf'> & { perf: PerfState; type: TestType; last: TestRun | undefined; /** Opens "What it covers". */ onCoverage?: () => void }) {
   const lang = useLang();
   const t = useText(TEXT);
   const now = useNow();
@@ -129,13 +132,19 @@ export function PerfMajor({ type, last, items, perf, onCheck, onOpen }: Omit<Per
           {formatDmy(last.date, lang)} · {relativeDay(last.date, new Date(now), lang)}{last.env ? ` · ${last.env}` : ''}
         </div>
       )}
+      {onCoverage && (
+        <div className="meta smoke-about">
+          <span>{items.length} {SUITE_COVERAGE.performance.about[lang]}</span>
+          <button type="button" className="link-btn" aria-label={SUITE_COVERAGE.performance.title[lang]} onClick={onCoverage}>{t.covers}</button>
+        </div>
+      )}
       <CheckAll items={items} perf={perf} ready={ready} writing={writing} onCheck={onCheck} onOpen={onOpen} className="small major-run" />
     </div>
   );
 }
 
 /** How the app under test answers, on the dashboard. Nothing until some scenario can be checked. */
-export function PerfCard({ items, perf, onCheck, onOpen, canCheck = true }: PerfProps & { /** False when the Performance suite already has the button. */ canCheck?: boolean }) {
+export function PerfCard({ items, perf, onCheck, onOpen, canCheck = true, onCoverage }: PerfProps & { /** False when the Performance suite already has the button. */ canCheck?: boolean; /** "What it covers", when no highlighted Performance card has it. */ onCoverage?: () => void }) {
   const lang = useLang();
   const t = useText(TEXT);
   const now = useNow();
@@ -151,6 +160,7 @@ export function PerfCard({ items, perf, onCheck, onOpen, canCheck = true }: Perf
             {t.checked(items.length - counts.none, items.length)}{lastAt !== null && ` · ${t.last(relativeTime(lastAt, now, lang))}`}
           </p>
           {writing > 0 && <p className="hint">{t.writing(writing)}</p>}
+          {onCoverage && <button type="button" className="link-btn" aria-label={SUITE_COVERAGE.performance.title[lang]} onClick={onCoverage}>{t.covers}</button>}
         </div>
         <div className="spacer" />
         <button className="btn" onClick={() => onOpen({})}>{t.open}</button>

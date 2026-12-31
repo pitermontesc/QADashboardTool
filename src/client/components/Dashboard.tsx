@@ -22,6 +22,8 @@ import { findType, JiraStatus, MOD, ResultPill, ticketTone } from './ui';
 import { TodayPanel } from './TodayPanel';
 import { KpiDetailDialog, type KpiDetail } from './KpiDetailDialog';
 import { SmokeCoverageDialog } from './SmokeCoverageDialog';
+import { SuiteCoverageDialog } from './SuiteCoverageDialog';
+import { SUITE_COVERAGE, suiteKind, type SuiteKind } from '../../shared/suiteCoverage';
 import { SMOKE_AREAS } from '../../shared/smokeCoverage';
 import { bestWeek, bucketSummaries, change, dayStreak, nextStep, previousPeriod, type Change } from '../../shared/momentum';
 import { DEFAULT_DAILY_GOAL } from '../../shared/defaults';
@@ -98,6 +100,7 @@ const TEXT = {
     smokeOn: (site: string) => `Smoke en ${site}`,
     smokeAbout: (n: number) => `${n} áreas · solo camino feliz · no crea datos`,
     smokeCovers: 'Qué cubre',
+    smokeCoversLabel: 'Qué cubre el smoke',
     queuedAt: (n: number) => `En cola · #${n}`,
     queuedTitle: 'Espera en la cola de su sitio: empieza cuando el sitio se libere',
     runAnyway: '¿Lanzar igual?',
@@ -181,6 +184,7 @@ const TEXT = {
     smokeOn: (site: string) => `Smoke on ${site}`,
     smokeAbout: (n: number) => `${n} areas · happy path only · creates no data`,
     smokeCovers: 'What it covers',
+    smokeCoversLabel: 'What the smoke covers',
     queuedAt: (n: number) => `Queued · #${n}`,
     queuedTitle: 'Waiting in its site queue: it starts when the site is free',
     runAnyway: 'Run anyway?',
@@ -564,6 +568,9 @@ export function Dashboard({
   /** The number whose breakdown is open, if any. */
   const [detail, setDetail] = useState<KpiDetail | null>(null);
   const [coverage, setCoverage] = useState(false);
+  /** The Regression, Functional or Performance card whose "What it covers" is open. */
+  const [suiteCoverage, setSuiteCoverage] = useState<SuiteKind | null>(null);
+  const scenarioKinds = { read: state.scenarios.items.filter((s) => s.kind === 'read').length, write: state.scenarios.items.filter((s) => s.kind === 'write').length };
   const lang = useLang();
   const t = useText(TEXT);
   const now = useNow();
@@ -729,6 +736,7 @@ export function Dashboard({
         ))}
       </div>
       {coverage && <SmokeCoverageDialog sites={settings.qa.sites} onClose={() => setCoverage(false)} />}
+      {suiteCoverage && <SuiteCoverageDialog kind={suiteCoverage} scenarios={scenarioKinds} onClose={() => setSuiteCoverage(null)} />}
       {detail && (
         <KpiDetailDialog
           detail={detail}
@@ -756,7 +764,8 @@ export function Dashboard({
         <div className="majors">
           {majors.map((type) => {
             const last = view.lastByType.get(type.id);
-            if (type === perfMajor && state.perf) return <PerfMajor key={type.id} type={type} last={last} items={state.scenarios.items} perf={state.perf} onCheck={onCheckScenarios} onOpen={onOpenScenarios} />;
+            if (type === perfMajor && state.perf) return <PerfMajor key={type.id} type={type} last={last} items={state.scenarios.items} perf={state.perf} onCheck={onCheckScenarios} onOpen={onOpenScenarios} onCoverage={() => setSuiteCoverage('performance')} />;
+            const covers = suiteKind(type.name);
             const kind = isSmokeType(type.name) ? 'smoke' : isRegressionType(type.name) ? 'regression' : null;
             const busy = kind ? runningOf(state.automations, kind) : undefined;
             return (
@@ -782,7 +791,13 @@ export function Dashboard({
                 {isSmokeType(type.name) && (
                   <div className="meta smoke-about">
                     <span>{t.smokeAbout(SMOKE_AREAS.length)}</span>
-                    <button type="button" className="link-btn" onClick={() => setCoverage(true)}>{t.smokeCovers}</button>
+                    <button type="button" className="link-btn" aria-label={t.smokeCoversLabel} onClick={() => setCoverage(true)}>{t.smokeCovers}</button>
+                  </div>
+                )}
+                {covers && (
+                  <div className="meta smoke-about">
+                    <span>{covers === 'performance' ? `${scenarioKinds.read + scenarioKinds.write} ` : ''}{SUITE_COVERAGE[covers].about[lang]}</span>
+                    <button type="button" className="link-btn" aria-label={SUITE_COVERAGE[covers].title[lang]} onClick={() => setSuiteCoverage(covers)}>{t.smokeCovers}</button>
                   </div>
                 )}
                 {isRegressionType(type.name) && (() => {
@@ -836,7 +851,7 @@ export function Dashboard({
         </div>
       )}
 
-      <PerfCard items={state.scenarios.items} perf={state.perf} onCheck={onCheckScenarios} onOpen={onOpenScenarios} canCheck={!perfMajor} />
+      <PerfCard items={state.scenarios.items} perf={state.perf} onCheck={onCheckScenarios} onOpen={onOpenScenarios} canCheck={!perfMajor} onCoverage={perfMajor ? undefined : () => setSuiteCoverage('performance')} />
 
       <Automations automations={state.automations} runs={state.runs} onDismiss={onDismissAutomation} onOpen={onOpenReport} />
 
