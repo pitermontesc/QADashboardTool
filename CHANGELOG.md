@@ -4,6 +4,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.49.0] - 2026-12-30
+
 ### Changed
 - **The approvals dialog no longer opens on every ticket.** It opens the first time you launch the orchestrator. Once you confirm your answers, they are saved: **▷ Run QA orchestrator**, **Full**, **Validate** in *Your day* and the assistant launch with them straight away, and the developer comes from Jira at launch, as in **Validate all**. To change the answers for one launch, use the new **⚙** button at the end of the ticket card. The button's tooltip says which way it will go. If you already launched with approvals before this version, nothing is asked again.
 - **A clearer approvals dialog.** It has a **Full coverage** box, says that the answers are saved and where to change them, and no longer shows the developer's Jira accountId (it is in the name's tooltip). The note that Chrome need not be free now shows only in **Validate all**.
