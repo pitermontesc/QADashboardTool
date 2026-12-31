@@ -5,7 +5,7 @@ import {
   bugKeysByRun, countedRuns, buildBuckets, countByTicket, countByType, filterByPeriod, lastRunByType, summarize,
   type Bucket, type Period, type ResultCounts,
 } from '../../shared/stats';
-import { canOrchestrate, orchestratorCommand, isPerformanceType, isRegressionType, isSmokeType, siteForStatus } from '../../shared/orchestrator';
+import { approvalsConfirmed, canOrchestrate, orchestratorCommand, isPerformanceType, isRegressionType, isSmokeType, siteForStatus } from '../../shared/orchestrator';
 import { claimFor, claimText, ownLastValidation } from '../../shared/claims';
 import { RESULTS, type AppState, type Automation, type JiraTicket, type QueueItem, type TicketClaim } from '../../shared/types';
 import type { PerfStatus } from '../../shared/perf';
@@ -54,7 +54,10 @@ const TEXT = {
     noRuns: 'Sin registros',
     logTest: 'Registrar test',
     openInJira: (key: string) => `Abrir ${key} en Jira`,
-    orchestratorTitle: (cmd: string) => `Primero pide tus aprobaciones; luego corre Claude Code en segundo plano: ${cmd}`,
+    orchestratorTitle: (cmd: string) => `Corre Claude Code en segundo plano con tus aprobaciones guardadas (cámbialas con ⚙): ${cmd}`,
+    orchestratorFirstTitle: (cmd: string) => `La primera vez pide tus aprobaciones; después lanza directo con ellas. Corre Claude Code en segundo plano: ${cmd}`,
+    optionsLabel: (key: string) => `Opciones de lanzamiento de ${key}`,
+    optionsTitle: 'Cambiar las aprobaciones, el developer o la cobertura antes de lanzar',
     openingTerminal: 'Iniciando…',
     running: 'En curso',
     runningFor: (what: string, min: number) => `En curso · ${what} · ${min} min`,
@@ -134,7 +137,10 @@ const TEXT = {
     noRuns: 'No runs',
     logTest: 'Log test',
     openInJira: (key: string) => `Open ${key} in Jira`,
-    orchestratorTitle: (cmd: string) => `Asks for your approvals first, then runs Claude Code in the background: ${cmd}`,
+    orchestratorTitle: (cmd: string) => `Runs Claude Code in the background with your saved approvals (change them with ⚙): ${cmd}`,
+    orchestratorFirstTitle: (cmd: string) => `The first time it asks for your approvals; after that it launches with them directly. Runs Claude Code in the background: ${cmd}`,
+    optionsLabel: (key: string) => `Launch options for ${key}`,
+    optionsTitle: 'Change the approvals, the developer or the coverage before launching',
     openingTerminal: 'Starting…',
     running: 'Running',
     runningFor: (what: string, min: number) => `Running · ${what} · ${min} min`,
@@ -202,7 +208,8 @@ interface DashboardProps {
   jiraLoading: boolean;
   onRefreshJira: () => void;
   onTicket: (ticket: JiraTicket) => void;
-  onOrchestrate: (ticket: JiraTicket, fullCoverage?: boolean) => void;
+  /** `options` opens the approvals dialog even when they were already confirmed. */
+  onOrchestrate: (ticket: JiraTicket, fullCoverage?: boolean, options?: boolean) => void;
   /** Ticket whose orchestrator is being launched. */
   launching: string | null;
   onRegression: () => void;
@@ -310,7 +317,7 @@ interface TicketsProps {
   perTicket: Map<string, number>;
   onRefresh: () => void;
   onTicket: (ticket: JiraTicket) => void;
-  onOrchestrate: (ticket: JiraTicket, fullCoverage?: boolean) => void;
+  onOrchestrate: (ticket: JiraTicket, fullCoverage?: boolean, options?: boolean) => void;
   launching: string | null;
   onOpenSettings: () => void;
   automations: Automation[];
@@ -318,6 +325,8 @@ interface TicketsProps {
   qa: AppState['settings']['qa'];
   /** The approvals the dialog starts from, for the buttons' tooltips. */
   launchApprovals: AppState['settings']['launchApprovals'] | undefined;
+  /** ▷ Run launches with the saved approvals (the tester confirmed them once). */
+  approvalsKnown: boolean;
   queue: QueueItem[];
   /** What teammates are doing on tickets (team folder). */
   claims: TicketClaim[];
@@ -329,7 +338,7 @@ interface TicketsProps {
 
 /** Jira tickets as cards: the usual starting point for logging a test. */
 function JiraTickets({
-  jira, loading, ticketBase, perTicket, onRefresh, onTicket, onOrchestrate, launching, onOpenSettings, automations, onOpenReport, qa, launchApprovals, queue, claims, validateCount, onValidateAll, t,
+  jira, loading, ticketBase, perTicket, onRefresh, onTicket, onOrchestrate, launching, onOpenSettings, automations, onOpenReport, qa, launchApprovals, approvalsKnown, queue, claims, validateCount, onValidateAll, t,
 }: TicketsProps) {
   const lang = useLang();
   const now = useNow();
@@ -420,11 +429,11 @@ function JiraTickets({
             const waiting = queuedOf(queue, 'orchestrator', ticket.key);
             const site = ready && !active && !waiting ? siteForStatus(ticket.status, qa) : undefined;
             const claim = site ? claimFor(claims, ticket.key, site, ownLastValidation(automations, ticket.key, site)) : null;
-            const launch = (full: boolean): void => {
-              const id = `${full ? 'full:' : ''}${ticket.key}`;
+            const launch = (full: boolean, options = false): void => {
+              const id = `${options ? 'opts:' : full ? 'full:' : ''}${ticket.key}`;
               if (claim && claim.state !== 'validated' && armed !== id) return setArmed(id);
               setArmed(null);
-              onOrchestrate(ticket, full || undefined);
+              onOrchestrate(ticket, full || undefined, options || undefined);
             };
             // The buttons only show for a ready ticket that is neither running nor queued, so the site is known.
             const command = (full: boolean): string =>
@@ -485,7 +494,7 @@ function JiraTickets({
                       className={`tk-run${armed === ticket.key ? ' armed' : ''}`}
                       onClick={() => launch(false)}
                       disabled={launching !== null}
-                      title={t.orchestratorTitle(command(false))}
+                      title={(approvalsKnown ? t.orchestratorTitle : t.orchestratorFirstTitle)(command(false))}
                     >
                       <Icon name="play" size={13} />
                       <span className="tk-run-label">{launching === ticket.key ? t.openingTerminal : armed === ticket.key ? t.runAnyway : t.runOrchestrator}</span>
@@ -498,6 +507,15 @@ function JiraTickets({
                       title={t.fullCoverageTitle(command(true))}
                     >
                       {launching === `full:${ticket.key}` ? t.openingTerminal : armed === `full:${ticket.key}` ? t.runAnyway : t.fullCoverage}
+                    </button>
+                    <button
+                      className={`tk-run tk-opts${armed === `opts:${ticket.key}` ? ' armed' : ''}`}
+                      onClick={() => launch(false, true)}
+                      disabled={launching !== null}
+                      aria-label={t.optionsLabel(ticket.key)}
+                      title={armed === `opts:${ticket.key}` ? t.runAnyway : t.optionsTitle}
+                    >
+                      <Icon name="settings" size={13} />
                     </button>
                   </div>
                   </>
@@ -669,6 +687,7 @@ export function Dashboard({
         onOpenReport={onOpenReport}
         qa={settings.qa}
         launchApprovals={settings.launchApprovals}
+        approvalsKnown={approvalsConfirmed(state)}
         queue={state.queue.items}
         claims={state.team.claims}
         validateCount={ticketsToValidate(state).length}

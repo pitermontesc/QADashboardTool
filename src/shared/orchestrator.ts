@@ -1,4 +1,4 @@
-import type { ApprovalData, ApprovalDefaults, QaConfig, QaPerson, QaSite, TesterApprovals, Verdict } from './types.js';
+import type { ApprovalData, ApprovalDefaults, Automation, QaConfig, QaPerson, QaSite, Settings, TesterApprovals, Verdict } from './types.js';
 
 /**
  * Jira status of the tickets under test on QA and of the [TC] items being run. Jira renamed it from
@@ -122,6 +122,13 @@ export const APPROVAL_TEXT: Record<ApprovalData, string> = {
 
 /** The approvals before the tester ever chose any: only PIT test data. */
 export const defaultApprovals = (): ApprovalDefaults => ({ data: ['create'], settingNote: '', other: '' });
+
+/**
+ * The tester confirmed the approvals once, so ▷ Run launches with the saved ones (v1.49.0). Settings saved
+ * before v1.49.0 lack the flag: an earlier orchestrator run launched with approvals counts as confirmed.
+ */
+export const approvalsConfirmed = (state: { settings: Pick<Settings, 'approvalsConfirmed'>; automations: ReadonlyArray<Pick<Automation, 'kind' | 'approvals'>> }): boolean =>
+  state.settings.approvalsConfirmed || state.automations.some((a) => a.kind === 'orchestrator' && a.approvals != null);
 
 /** Longest free text (setting note, "other") that reaches the prompt. */
 export const APPROVAL_TEXT_MAX = 200;

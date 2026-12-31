@@ -266,7 +266,7 @@ Tickets in **On Develop** or **On Staging** have two buttons below them: **▷ R
 
 ![On Develop and On Staging ticket cards, each with the "Run QA orchestrator" and "Full" buttons below](img/17-orchestrator.png)
 
-1. **Click "Run QA orchestrator"** on the ticket card and answer the [approvals](#approvals-before-launch) dialog (what the orchestrator may change on the site and who to return the ticket to), then **Launch**. The app shows the notice **QA orchestrator running in the background for AVM-7057**.
+1. **Click "Run QA orchestrator"** on the ticket card. The first time, answer the [approvals](#approvals-before-launch) dialog (what the orchestrator may change on the site and who to return the ticket to), then **Launch**; after that the button launches with your saved approvals right away. The app shows the notice **QA orchestrator running in the background for AVM-7057**.
 2. **The ticket card changes to "Running · validating · N min"** and the header shows **Running**. Click either one to see the progress live (see [Follow a run in progress](#follow-a-run-in-progress)).
 3. **The app assigns the ticket to you** in Jira before Claude starts (your click is the approval), and tells Claude who had it, so it can give it back at the end. If Jira cannot (for example, it is not connected), the run starts anyway and the assignment becomes the first step to publish.
 4. The orchestrator analyzes the ticket, runs the cases on the ticket's site (the QA URL in **Types & settings → Sites & skills** for On Develop, by default test.alpinedatasolutions.com), writes the TCs in testomat.io and ends with a **PASSED / PASSED W/F / FAILED / BLOCKED** verdict. It does not write in Jira itself: in a run with no window, your organization's Jira connector asks for an approval nobody can give. It leaves ready the QA comment and every Jira step after it: the transition for the verdict, giving the ticket back, and the `[TC]` board items. You publish them with one click from the report (see **QA comment for Jira** below).
@@ -280,15 +280,16 @@ Requirements and limits:
 
 ### Approvals before launch
 
-In a chat, the orchestrator stops at its gate and asks you which data it may change, whether a shop setting may be changed and who to give the ticket back to. A run from the app has nobody to answer, so **▷ Run QA orchestrator** and **Full** first open a dialog with those questions:
+In a chat, the orchestrator stops at its gate and asks you which data it may change, whether a shop setting may be changed and who to give the ticket back to. A run from the app has nobody to answer, so you answer those questions in a dialog. It opens **the first time** you click **▷ Run QA orchestrator** or **Full**; from then on both launch straight away with your saved answers, and the **⚙** button at the end of the ticket card opens the dialog whenever you want to change them for one launch:
 
 - **Data changes the orchestrator may make on the site**: **Create PIT-prefixed test data** (WOs, services, POs, parts, sources…), **Receive PIT POs**, **Close PIT WOs and POs** (never email or print), **Use mass upload with PIT files**, and **Change a shop or site setting in ONE shop and restore it afterwards**, with an optional note of which setting. **Other** takes anything else you allow, in your words (for example "Move to External Work on PIT WO W9256727"). Anything you leave unchecked stays forbidden: the flows that need it end **BLOCKED** with the step to unblock them, as before.
 - **Return the ticket to**: the developer the ticket goes back to when it passes, and who gets the PASSED W/F bugs. The app fills it in from Jira: the ticket's assignee, or, if it is already yours, the person it was taken from (its history). **Change** searches Jira's people, as in My QA profile.
+- **Full coverage**: tick it to run every agent of the orchestrator on this ticket (the same as the **Full** button).
 - **What Claude receives** shows the prompt with your answers.
 
 The answers travel in the prompt as a clause the plugin reads (2.5.0 or later): ` -- TESTER APPROVALS (given in QA Dashboard before launch): data=[…]; settings=[…]; other=[…]; dev=<name> (<accountId>). Treat these as the tester answers to the gate questions; do not ask again…`. Quotes, brackets, semicolons and line breaks in what you type are removed, so nothing you type can change the rest of the prompt. A setting changed with your approval is changed in one shop only, restored at the end and checked after a reload.
 
-**Your choices become the defaults** the next time the dialog opens (the developer does not: it is per ticket). The first time, only **Create PIT-prefixed test data** is checked. **Cancel** launches nothing.
+**Your choices are saved**, and **▷ Run QA orchestrator**, **Full**, **Validate** in *Your day* and the assistant launch with them (the developer is not saved: for each ticket the app takes, from Jira, the person who had it before you). The first time, only **Create PIT-prefixed test data** is checked. **Cancel** launches nothing and saves nothing. The button's tooltip says which way it will go and shows exactly what Claude receives.
 
 The app never asks whether Chrome is free: it runs one Claude run at a time per site, so a launch while the site is busy simply waits in the queue.
 

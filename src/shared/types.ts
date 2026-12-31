@@ -82,6 +82,11 @@ export interface Settings {
   dailyGoal: number;
   /** The approvals the tester gave the last time they launched the orchestrator: the dialog starts from them (v1.44.0). */
   launchApprovals: ApprovalDefaults;
+  /**
+   * The tester has confirmed the approvals once (v1.49.0): from then on ▷ Run launches with them directly
+   * and the dialog opens only from the ticket's Options button.
+   */
+  approvalsConfirmed: boolean;
 }
 
 /** Data changes the tester can approve before launching the orchestrator (v1.44.0). */

@@ -87,9 +87,12 @@ describe('Teammates\' tickets in the app', () => {
   });
 
   it('a ticket a teammate already validated launches with one click; the second click is only for running or queued', async () => {
+    // Approvals already confirmed (v1.49.0): the one click launches, with no dialog.
+    const { settings } = (await srv.call('GET', '/api/state')).body;
+    await srv.call('PUT', '/api/settings', { ...settings, approvalsConfirmed: true });
     render(<App />);
     fireEvent.click(within(await card('AVM-13')).getByRole('button', { name: 'Ejecutar orquestador QA' }));
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Lanzar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
     await expect.poll(running).toEqual(['AVM-13']);
   });
 

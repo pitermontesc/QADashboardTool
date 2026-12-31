@@ -90,7 +90,7 @@ For another team member to use QA Dashboard and the AVM QA skills with their own
   - it ends in GO, GO W/C, NO-GO or BLOCKED, with one module per area (**1. Login + Dashboard** … **22. Tools**);
   - the report says **Tester: your name**.
 - [ ] **Orchestrator on one of your tickets in On Develop:** check that:
-  - the approvals dialog opens first, with the ticket's developer filled in from Jira;
+  - the first time, the approvals dialog opens, with the ticket's developer filled in from Jira; on the next ticket ▷ Run launches straight away, and ⚙ opens the dialog;
   - the ticket is assigned to you, not to someone else;
   - the QA comment is signed with your name;
   - the `[TC]` items move to the TC executor when the ticket passes QA.

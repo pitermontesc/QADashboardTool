@@ -8,7 +8,7 @@ import { startServer } from './helpers';
 /**
  * Contract (v1.18.0, UI): a ticket ready for the orchestrator has a second button, "Completa", that
  * launches it with full coverage; the usual button still launches it without. The report of a
- * full-coverage run says so.
+ * full-coverage run says so. (v1.49.0: once the approvals were confirmed, no dialog comes first.)
  */
 const jira: typeof fetch = async () =>
   Response.json({
@@ -76,10 +76,13 @@ describe('Full coverage button', () => {
   });
 
   it('the usual button still launches it without full coverage, and its report has no tag', async () => {
+    // Approvals already confirmed (v1.49.0): ▷ Run launches straight away, with no dialog.
+    const { settings } = (await srv.call('GET', '/api/state')).body;
+    await srv.call('PUT', '/api/settings', { ...settings, approvalsConfirmed: true });
     render(<App />);
     await screen.findByRole('button', { name: /AVM-22 con cobertura completa/ }); // The tickets loaded.
     fireEvent.click(within(card('AVM-22')).getByRole('button', { name: 'Ejecutar orquestador QA' }));
-    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Antes de lanzar el orquestador en AVM-22' })).getByRole('button', { name: 'Lanzar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(async () => expect((await running()).map((a: { target: string; fullCoverage: boolean }) => [a.target, a.fullCoverage])).toEqual([['AVM-22', false]]));
     expect(jobs.at(-1)!.prompt).not.toContain('FULL COVERAGE');
     fireEvent.click(await within(card('AVM-22')).findByTitle('Ver el progreso de la ejecución'));

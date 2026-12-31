@@ -253,7 +253,7 @@ export function ValidateAllDialog({ state, onConfirm, onClose }: ValidateAllProp
         ))}
         {candidates.length > 0 && (
           <>
-            <ApprovalFields value={approvals} onChange={setApprovals} />
+            <ApprovalFields value={approvals} onChange={setApprovals} queueHint />
             <p className="hint wrap">{t.approvalsFor}</p>
             <PluginWarning setup={state.setup} />
           </>

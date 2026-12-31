@@ -1688,16 +1688,20 @@ export function createApp(store: Store, options: AppOptions = {}): Express {
     const approvals = testerApprovalsSchema.parse(raw);
     const { settings } = store.getState();
     const { dev: _dev, ...defaults } = approvals;
-    if (JSON.stringify(defaults) !== JSON.stringify(settings.launchApprovals)) store.saveSettings({ ...settings, launchApprovals: defaults });
+    if (JSON.stringify(defaults) !== JSON.stringify(settings.launchApprovals) || !settings.approvalsConfirmed) {
+      store.saveSettings({ ...settings, launchApprovals: defaults, approvalsConfirmed: true });
+    }
     return approvals;
   };
 
   api.post('/orchestrator/:key', async (req, res) => {
-    const body = (req.body ?? {}) as { fullCoverage?: unknown; approvals?: unknown };
+    const body = (req.body ?? {}) as { fullCoverage?: unknown; approvals?: unknown; saved?: unknown };
     const key = String(req.params.key);
     // The ticket is checked before the approvals are kept as the next defaults.
     orchestratorSpec(key, body.fullCoverage === true);
-    sendLaunch(res, await requestLaunch(orchestratorSpec(key, body.fullCoverage === true, launchApprovals(body.approvals))));
+    // ▷ Run once the approvals were confirmed (v1.49.0): the saved ones; the launch fills the developer from Jira, as for the queue.
+    const approvals = body.saved === true ? { ...store.getState().settings.launchApprovals, dev: null } : launchApprovals(body.approvals);
+    sendLaunch(res, await requestLaunch(orchestratorSpec(key, body.fullCoverage === true, approvals)));
   });
 
   /** Who to return a ticket to (its assignee, or the one it was taken from), for the approvals dialog. */

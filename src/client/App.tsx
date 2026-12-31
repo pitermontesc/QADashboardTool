@@ -8,7 +8,7 @@ import { LANGUAGES } from '../shared/types';
 import { LangProvider, systemLang } from './i18n';
 import { api, isQueued, type LaunchResult } from './api';
 import { Dashboard } from './components/Dashboard';
-import { canOrchestrate, cleanApprovalText, defaultApprovals, findSite, siteForStatus } from '../shared/orchestrator';
+import { approvalsConfirmed, canOrchestrate, cleanApprovalText, defaultApprovals, findSite, siteForStatus } from '../shared/orchestrator';
 import { LaunchApprovalsDialog } from './components/LaunchApprovals';
 import { JIRA_AUTO_REFRESH_MIN } from './components/Dashboard';
 import { RegressionDialog } from './components/RegressionDialog';
@@ -596,7 +596,7 @@ export function App() {
     const ok = await applyQueue(async () => (next = await api.queueTickets(keys, approvals)));
     if (ok && approvals) {
       const kept = { data: approvals.data, settingNote: cleanApprovalText(approvals.settingNote), other: cleanApprovalText(approvals.other) };
-      update((s) => ({ ...s, settings: { ...s.settings, launchApprovals: kept } }));
+      update((s) => ({ ...s, settings: { ...s.settings, launchApprovals: kept, approvalsConfirmed: true } }));
     }
     if (ok && next) {
       // The first ticket of each free site starts at once: say how many started and how many wait.
@@ -608,7 +608,7 @@ export function App() {
     return ok;
   };
 
-  const runOrchestrator = async (ticket: JiraTicket, fullCoverage = false, approvals: TesterApprovals | null = null): Promise<boolean> => {
+  const runOrchestrator = async (ticket: JiraTicket, fullCoverage = false, approvals: TesterApprovals | 'saved' | null = null): Promise<boolean> => {
     setLaunching(fullCoverage ? `full:${ticket.key}` : ticket.key);
     try {
       await afterLaunch(await api.runOrchestrator(ticket.key, fullCoverage, approvals), t.orchestratorOpened(ticket.key), ticket.key);
@@ -619,6 +619,15 @@ export function App() {
     } finally {
       setLaunching(null);
     }
+  };
+
+  /**
+   * ▷ Run on a ticket: the approvals dialog the first time, then straight away with the saved approvals
+   * (v1.49.0). `options` (the ticket's ⚙) opens the dialog to change them for this launch.
+   */
+  const orchestrate = (ticket: JiraTicket, fullCoverage = false, options = false): void => {
+    if (options || !approvalsConfirmed(state)) setApprovalFor({ key: ticket.key, full: fullCoverage });
+    else void runOrchestrator(ticket, fullCoverage, 'saved');
   };
 
   const runRegression = async (run: string, dryRun = false): Promise<boolean> => {
@@ -708,10 +717,10 @@ export function App() {
         case 'run_regression':
           return await runRegression(action.run);
         case 'run_orchestrator': {
-          // Like the ticket's button: the tester gives the approvals first, in the dialog.
+          // Like the ticket's button: the dialog only until the approvals were confirmed once.
           const ticket = state.jira.tickets.find((tk) => tk.key === action.key);
           if (!ticket) return false;
-          setApprovalFor({ key: ticket.key, full: false });
+          orchestrate(ticket);
           return true;
         }
         case 'create_run': {
@@ -812,7 +821,7 @@ export function App() {
             jiraLoading={jiraLoading}
             onRefreshJira={refreshJira}
             onTicket={newFromTicket}
-            onOrchestrate={(ticket, full) => setApprovalFor({ key: ticket.key, full: full === true })}
+            onOrchestrate={(ticket, full, options) => orchestrate(ticket, full === true, options === true)}
             launching={launching}
             onRegression={() => setRegressionOpen(true)}
             onValidateAll={() => setValidateOpen(true)}
@@ -912,10 +921,10 @@ export function App() {
             defaults={state.settings.launchApprovals ?? defaultApprovals()}
             jiraConnected={state.jira.connection === 'connected'}
             setup={state.setup}
-            onLaunch={async (approvals) => {
-              const ok = await runOrchestrator(ticket, approvalFor.full, approvals);
-              // The server kept the choices as the next defaults.
-              if (ok) update((s) => ({ ...s, settings: { ...s.settings, launchApprovals: { data: approvals.data, settingNote: cleanApprovalText(approvals.settingNote), other: cleanApprovalText(approvals.other) } } }));
+            onLaunch={async (approvals, full) => {
+              const ok = await runOrchestrator(ticket, full, approvals);
+              // The server kept the choices as the next defaults, and ▷ Run now uses them directly.
+              if (ok) update((s) => ({ ...s, settings: { ...s.settings, approvalsConfirmed: true, launchApprovals: { data: approvals.data, settingNote: cleanApprovalText(approvals.settingNote), other: cleanApprovalText(approvals.other) } } }));
               return ok;
             }}
             onClose={() => setApprovalFor(null)}

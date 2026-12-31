@@ -56,6 +56,7 @@ export function defaultSettings(language: Lang = 'es'): Settings {
     qa: defaultQaConfig(),
     dailyGoal: DEFAULT_DAILY_GOAL,
     launchApprovals: defaultApprovals(),
+    approvalsConfirmed: false,
   };
 }
 

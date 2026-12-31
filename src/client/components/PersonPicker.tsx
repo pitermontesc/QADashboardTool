@@ -55,8 +55,8 @@ export function PersonPicker({ label, person, onChange, canSearch, onError, hint
     <div className="person-picker" role="group" aria-label={label}>
       <div className="person-picker-row">
         <span className="person-picker-label">{label}</span>
-        <b>{person ? person.name : t.nobody}</b>
-        {person && <span className="hint">{person.accountId}</span>}
+        {/* The accountId is for Jira, not for reading: it stays in the tooltip. */}
+        <b title={person?.accountId}>{person ? person.name : t.nobody}</b>
         {canSearch && (
           <button type="button" className="btn small" onClick={() => (open ? close() : setOpen(true))} aria-expanded={open}>
             {open ? t.cancel : t.change}

@@ -82,8 +82,12 @@ export const api = {
   getLog: () => request<{ file: string; lines: string[] }>('GET', '/api/log'),
   saveJiraConfig: (config: JiraConfigInput) => request<JiraState>('PUT', '/api/jira/config', config),
   /** `approvals`: what the tester approved in the dialog; without it the run goes as before (the assistant). */
-  runOrchestrator: (key: string, fullCoverage = false, approvals: TesterApprovals | null = null) =>
-    request<LaunchResult>('POST', `/api/orchestrator/${encodeURIComponent(key)}`, { ...(fullCoverage && { fullCoverage }), ...(approvals && { approvals }) }),
+  /** `'saved'`: the approvals the tester confirmed before; the launch fills the developer from Jira. */
+  runOrchestrator: (key: string, fullCoverage = false, approvals: TesterApprovals | 'saved' | null = null) =>
+    request<LaunchResult>('POST', `/api/orchestrator/${encodeURIComponent(key)}`, {
+      ...(fullCoverage && { fullCoverage }),
+      ...(approvals === 'saved' ? { saved: true } : approvals && { approvals }),
+    }),
   ticketDeveloper: (key: string) =>
     request<{ dev: QaPerson | null; source: 'assignee' | 'changelog' | 'none' }>('GET', `/api/jira/developer/${encodeURIComponent(key)}`),
   runRegression: (run: string, dryRun = false) => request<LaunchResult>('POST', '/api/regression', { run, dryRun }),

@@ -203,6 +203,19 @@ describe('Approvals, verdict and PASSED W/F bugs in the app', () => {
     expect(state.automations.find((a: { id: string }) => a.id === id).approvals.dev).toEqual({ name: DEV.displayName, accountId: DEV.accountId });
   });
 
+  it('saved: launches with the confirmed approvals, the previous assignee as dev, and marks them confirmed', async () => {
+    await launch({ approvals: { data: ['create', 'receive'], settingNote: '', other: '' } });
+    expect((await srv.call('GET', '/api/state')).body.settings.approvalsConfirmed).toBe(true);
+    await srv.reset();
+    services.state.assignee.set('AVM-101', DEV); // The first launch took it; the developer has it again.
+    const { status, id, prompt } = await launch({ saved: true, fullCoverage: true });
+    expect(status).toBe(200);
+    expect(prompt).toContain('FULL COVERAGE');
+    expect(prompt).toMatch(/data=\[create PIT-prefixed test data[^\]]*receive PIT purchase orders/);
+    expect(prompt).toContain(`dev=${DEV.displayName} (${DEV.accountId})`);
+    expect((await srv.call('GET', '/api/state')).body.automations.find((a: { id: string }) => a.id === id).approvals.data).toEqual(['create', 'receive']);
+  });
+
   it('the dev the tester chose wins; without approvals the prompt is as before', async () => {
     let { prompt } = await launch({ approvals: approvals({ dev: OTHER }) });
     expect(prompt).toContain(`dev=${OTHER.name} (${OTHER.accountId})`);

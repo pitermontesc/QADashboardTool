@@ -229,6 +229,8 @@ export const settingsSchema = z.object({
   dailyGoal: z.number().int().min(1, 'The daily goal is at least 1 run').max(50, 'The daily goal is at most 50 runs').default(DEFAULT_DAILY_GOAL),
   // Missing in settings saved before v1.44.0.
   launchApprovals: approvalDefaultsSchema.default(defaultApprovals),
+  // Missing in settings saved before v1.49.0: the app then looks for an earlier launch with approvals.
+  approvalsConfirmed: z.boolean().default(false),
 });
 
 export const backupSchema = settingsSchema

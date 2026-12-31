@@ -216,7 +216,9 @@ label.check .hint{font-weight:400}
 /* Orchestrator and full coverage share the card's bottom strip. */
 .tk-runs{display:flex}
 .tk-runs .tk-run{flex:1;min-width:0;white-space:nowrap;padding-inline:6px;border-radius:0 0 0 10px}
-.tk-runs .tk-full{flex:none;padding-inline:10px;border-left:none;border-radius:0 0 10px 0;color:var(--ink-2);font-weight:500}
+.tk-runs .tk-full{flex:none;padding-inline:10px;border-left:none;border-radius:0;color:var(--ink-2);font-weight:500}
+.approvals-full .hint{display:block;font-weight:400}
+.tk-runs .tk-opts{flex:none;padding-inline:9px;border-left:none;border-radius:0 0 10px 0;color:var(--ink-2)}
 .tk-run-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap;margin-left:auto}
 .tone-ok{--c:var(--ok);--cb:var(--ok-bg)} .tone-bad{--c:var(--bad);--cb:var(--bad-bg)} .tone-warn{--c:var(--warn);--cb:var(--warn-bg)}

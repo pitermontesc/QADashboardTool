@@ -14,7 +14,8 @@ import { startServer } from './helpers';
  * Contract (v1.44.0, UI): ▷ Run QA orchestrator and Full open the approvals dialog first (data changes,
  * developer from Jira, editable); the report lets the tester change the verdict and the developer before
  * publishing, and pick, edit and create the prepared PASSED W/F bugs; Settings has the Slack webhook;
- * Set up this Mac warns about an old avm-qa-skills.
+ * Set up this Mac warns about an old avm-qa-skills. v1.49.0: the dialog comes first only until the tester
+ * confirms the approvals once; then ▷ Run launches with the saved ones and ⚙ opens the dialog.
  */
 describe('Parity with the chat, in the app', () => {
   const services = fakeServices();
@@ -41,6 +42,9 @@ describe('Parity with the chat, in the app', () => {
     };
   });
   beforeEach(async () => {
+    // Each test starts before the tester ever confirmed the approvals.
+    const { settings } = (await srv.call('GET', '/api/state')).body;
+    await srv.call('PUT', '/api/settings', { ...settings, approvalsConfirmed: false });
     writeFileSync(srv.profileFile, JSON.stringify({ tester: TESTER }));
     services.state.assignee.set('AVM-101', DEV);
     services.writes.length = 0;
@@ -95,6 +99,36 @@ describe('Parity with the chat, in the app', () => {
     expect(prompt).toContain('settings=[change one shop or site setting in ONE shop and restore it right after (verify the restored value after a reload): Require Reason Soar]');
     expect(prompt).toContain(`dev=${OTHER.name} (${OTHER.accountId})`);
     expect((await srv.call('GET', '/api/state')).body.settings.launchApprovals.data).toEqual(['create', 'close', 'setting']);
+  });
+
+  it('once confirmed, ▷ Run launches with the saved approvals and the developer from Jira; ⚙ opens the dialog to change them', async () => {
+    const { settings } = (await srv.call('GET', '/api/state')).body;
+    await srv.call('PUT', '/api/settings', { ...settings, approvalsConfirmed: true, launchApprovals: { data: ['create', 'close'], settingNote: '', other: '' } });
+    render(<App />);
+    const run = within(await card('AVM-101')).getByRole('button', { name: 'Ejecutar orquestador QA' });
+    expect(run.getAttribute('title')).toMatch(/^Corre Claude Code en segundo plano con tus aprobaciones guardadas/);
+
+    // ⚙: the dialog, from the saved choices, with full coverage to tick; Cancel launches nothing.
+    fireEvent.click(within(await card('AVM-101')).getByRole('button', { name: 'Opciones de lanzamiento de AVM-101' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Antes de lanzar el orquestador en AVM-101' });
+    expect(within(dialog).getByRole<HTMLInputElement>('checkbox', { name: /Cerrar WOs y POs PIT/ }).checked).toBe(true);
+    expect(await within(dialog).findByText(DEV.displayName)).toBeTruthy();
+    expect(within(dialog).queryByText(DEV.accountId)).toBeNull(); // The accountId is only in the tooltip.
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Cobertura completa/ }));
+    expect(within(dialog).getByRole('heading', { name: 'Antes de lanzar la cobertura completa en AVM-101' })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await running()).toEqual([]);
+
+    // ▷ Run: no dialog; the prompt carries the saved approvals and the ticket's assignee as developer.
+    fireEvent.click(within(await card('AVM-101')).getByRole('button', { name: 'Ejecutar orquestador QA' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await expect.poll(async () => (await running()).map((a: { target: string }) => a.target)).toEqual(['AVM-101']);
+    const prompt = jobs.at(-1)!.prompt;
+    expect(prompt).toContain('TESTER APPROVALS');
+    expect(prompt).toMatch(/data=\[create PIT-prefixed test data[^\]]*close PIT work orders/);
+    expect(prompt).toContain(`dev=${DEV.displayName} (${DEV.accountId})`);
+    expect(prompt).not.toContain('FULL COVERAGE');
   });
 
   it('the report lets the tester change the verdict and the developer, then create the picked bugs', async () => {

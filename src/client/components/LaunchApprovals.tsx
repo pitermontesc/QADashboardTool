@@ -41,7 +41,7 @@ const TEXT = {
 };
 
 /** The data changes, the setting note and "other": the part of the approvals the single and "Validate all" dialogs share. */
-export function ApprovalFields({ value, onChange }: { value: ApprovalDefaults; onChange: (next: ApprovalDefaults) => void }) {
+export function ApprovalFields({ value, onChange, queueHint = false }: { value: ApprovalDefaults; onChange: (next: ApprovalDefaults) => void; queueHint?: boolean }) {
   const t = useText(TEXT);
   const toggle = (item: ApprovalData): void => {
     const data = value.data.includes(item) ? value.data.filter((d) => d !== item) : APPROVAL_DATA.filter((d) => d === item || value.data.includes(d));
@@ -70,7 +70,7 @@ export function ApprovalFields({ value, onChange }: { value: ApprovalDefaults; o
         </label>
         <p className="hint">{t.cleanHint(APPROVAL_TEXT_MAX)}</p>
       </fieldset>
-      <p className="hint wrap">{t.chromeHint}</p>
+      {queueHint && <p className="hint wrap">{t.chromeHint}</p>}
     </div>
   );
 }
@@ -90,7 +90,10 @@ const DIALOG_TEXT = {
   es: {
     title: (key: string) => `Antes de lanzar el orquestador en ${key}`,
     titleFull: (key: string) => `Antes de lanzar la cobertura completa en ${key}`,
-    sub: 'Lo que respondes aquí viaja en el prompt: el orquestador no vuelve a preguntarlo. Tus elecciones quedan como predeterminadas para la próxima vez.',
+    sub: 'Lo que respondes viaja en el prompt: el orquestador corre solo y no vuelve a preguntarlo.',
+    remember: 'Se guardan: desde ahora ▷ Ejecutar lanza directo con ellas, y el developer sale de Jira en cada ticket. Para cambiarlas, usa ⚙ en la tarjeta del ticket.',
+    full: 'Cobertura completa',
+    fullHint: 'Todos los agentes del orquestador aunque el ticket sea chico. Tarda más y usa más tokens.',
     dev: 'Devolver el ticket a',
     devFrom: { assignee: 'Su asignado actual en Jira.', changelog: 'A quien se lo quitaron al asignártelo (historial de Jira).', none: 'Jira no muestra a nadie: el orquestador lo busca en el historial.' },
     devLoading: 'Buscando en Jira a quién devolverlo…',
@@ -102,7 +105,10 @@ const DIALOG_TEXT = {
   en: {
     title: (key: string) => `Before launching the orchestrator on ${key}`,
     titleFull: (key: string) => `Before launching full coverage on ${key}`,
-    sub: 'What you answer here travels in the prompt: the orchestrator does not ask it again. Your choices become the defaults for next time.',
+    sub: 'What you answer travels in the prompt: the orchestrator runs on its own and does not ask again.',
+    remember: 'They are saved: from now on ▷ Run launches with them directly, and the developer comes from Jira for each ticket. To change them, use ⚙ on the ticket card.',
+    full: 'Full coverage',
+    fullHint: 'Every orchestrator agent even on a small ticket. It takes longer and uses more tokens.',
     dev: 'Return the ticket to',
     devFrom: { assignee: 'Its current assignee in Jira.', changelog: 'Who it was taken from when it was assigned to you (Jira history).', none: 'Jira shows nobody: the orchestrator looks it up in the history.' },
     devLoading: 'Looking up in Jira who to return it to…',
@@ -121,7 +127,7 @@ interface LaunchApprovalsDialogProps {
   defaults: ApprovalDefaults;
   jiraConnected: boolean;
   setup: SetupState | null;
-  onLaunch: (approvals: TesterApprovals) => Promise<boolean>;
+  onLaunch: (approvals: TesterApprovals, fullCoverage: boolean) => Promise<boolean>;
   onClose: () => void;
   onError: (error: unknown) => void;
 }
@@ -134,6 +140,7 @@ export function LaunchApprovalsDialog({ ticket, site, qa, fullCoverage, defaults
   const [dev, setDev] = useState<QaPerson | null>(null);
   const [devState, setDevState] = useState<'loading' | 'assignee' | 'changelog' | 'none' | 'failed' | 'chosen' | 'offline'>(jiraConnected ? 'loading' : 'offline');
   const [launching, setLaunching] = useState(false);
+  const [full, setFull] = useState(fullCoverage);
 
   useEffect(() => {
     if (!jiraConnected) return;
@@ -157,7 +164,7 @@ export function LaunchApprovalsDialog({ ticket, site, qa, fullCoverage, defaults
     event.preventDefault();
     if (launching) return;
     setLaunching(true);
-    if (await onLaunch(approvals)) onClose();
+    if (await onLaunch(approvals, full)) onClose();
     else setLaunching(false);
   };
   const devHint =
@@ -172,7 +179,7 @@ export function LaunchApprovalsDialog({ ticket, site, qa, fullCoverage, defaults
       <form onSubmit={(e) => void submit(e)}>
         <div className="dialog-head">
           <div>
-            <h2 id="approvals-title">{fullCoverage ? t.titleFull(ticket.key) : t.title(ticket.key)}</h2>
+            <h2 id="approvals-title">{full ? t.titleFull(ticket.key) : t.title(ticket.key)}</h2>
             <p className="hint wrap">{ticket.summary}</p>
             <p className="hint wrap">{t.sub}</p>
           </div>
@@ -195,11 +202,18 @@ export function LaunchApprovalsDialog({ ticket, site, qa, fullCoverage, defaults
           }}
         />
 
+        <label className="check approvals-full">
+          <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />
+          <span>{t.full}<span className="hint">{t.fullHint}</span></span>
+        </label>
+
+        <p className="hint wrap">{t.remember}</p>
+
         <PluginWarning setup={setup} />
 
         <details className="hint cmd-preview">
           <summary>{t.prompt}</summary>
-          <code>{orchestratorCommand(ticket.key, site, qa, fullCoverage, approvals)}</code>
+          <code>{orchestratorCommand(ticket.key, site, qa, full, approvals)}</code>
         </details>
 
         <div className="actions">
